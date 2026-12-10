@@ -1,1 +1,2431 @@
-<h1>Hola, esto es la página de Kodarvia</h1>
+<!DOCTYPE html>
+<html lang="es" class="scroll-smooth">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Lumina UV · Impresión UV directa sobre objetos</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+tailwind.config = { theme: { extend: { colors: { accent: "#6d28d9", "accent-dark": "#5b21b6" } } } };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<style>
+:root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+html { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 72px); }
+body { margin: 0; background: #ffffff; color: #111111; font-family: Inter, system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+/* Zonas de pulsación cómodas (mínimo 44 px de alto) */
+button, select, input[type="file"] { min-height: 44px; }
+summary { padding-block: 12px; }
+header a { display: inline-flex; align-items: center; min-height: 44px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+/* ---------- DATOS (aquí se cambian textos y precios) ---------- */
+const NOMBRE = "Lumina UV";
+
+const MENU = [
+  { texto: "Cómo funciona", destino: "#como-funciona" },
+  { texto: "Materiales", destino: "#materiales" },
+  { texto: "Terminaciones", destino: "#terminaciones" },
+  { texto: "Galería", destino: "#galeria" },
+  { texto: "Horarios", destino: "#horarios" },
+];
+// La galería está plegada: al pulsar «Galería» en el menú se avisa con este evento y se despliega.
+const EVENTO_ABRIR_GALERIA = "kodarvia-uv:abrir-galeria";
+const alPulsarMenu = (ev, destino) => {
+  if (destino !== "#galeria") return;
+  ev.preventDefault();
+  window.dispatchEvent(new Event(EVENTO_ABRIR_GALERIA));
+};
+
+const PASOS = [
+  { n: "01", titulo: "Cuéntanos tu idea", texto: "Elige material, medida y cantidad. Subes tu logo o diseño y nosotros lo revisamos." },
+  { n: "02", titulo: "Recibe tu precio estimado", texto: "Te mostramos un valor aproximado al instante y confirmamos el definitivo con una muestra." },
+  { n: "03", titulo: "Imprimimos y retiras", texto: "Imprimimos directo sobre tu pieza y te avisamos cuando esté lista para retirar." },
+];
+
+/* =====================================================================
+   CONFIGURACIÓN DE MATERIALES
+   Valores ficticios de DEMOSTRACIÓN: no son los precios reales del taller.
+   Medidas en centímetros. Precio orientativo por unidad, en pesos uruguayos ($U).
+   Para cambiar un dato, modifica solo el número o el texto entre comillas.
+   Versión del catálogo: está en «versionCatalogo» (CONFIGURACIÓN DE PRECIOS). Súbela cada vez que cambies medidas, materiales o precios.
+   ===================================================================== */
+const MATERIALES_CONFIG = [
+  { id: "acrilico", nombre: "Acrílico", descripcion: "Colores intensos y acabado limpio. Ideal para carteles, placas y displays.", anchoMax: 60, altoMax: 90, precio: 450 },
+  { id: "madera", nombre: "Madera", descripcion: "Tablas, cajas y posavasos con tu marca. Perfecto para regalos empresariales.", anchoMax: 60, altoMax: 90, precio: 380 },
+  { id: "vidrio", nombre: "Vidrio", descripcion: "Impresión nítida sobre superficies lisas: copas, espejos y paneles.", anchoMax: 50, altoMax: 70, precio: 520 },
+  { id: "metal", nombre: "Metal", descripcion: "Placas de aluminio y acero con una durabilidad excelente en interior y exterior.", anchoMax: 60, altoMax: 90, precio: 600 },
+  { id: "objetos", nombre: "Objetos", descripcion: "Lapiceras, termos, fundas y piezas especiales de hasta 10 cm de alto.", anchoMax: 30, altoMax: 40, precio: 250 },
+];
+
+/* =====================================================================
+   CONFIGURACIÓN DE PRECIOS (fórmula de demostración, valores FICTICIOS)
+   Total = [precio base × (1 + tamaño relativo) + recargo] × cantidad × (1 − descuento)
+   fechaActualizacion: al cambiar los precios, actualiza esta fecha (formato AAAA-MM-DD).
+   Pasados los días de validez, la página deja de mostrar el precio como válido.
+   ===================================================================== */
+const PRECIOS_CONFIG = {
+  versionCatalogo: "DEMO-2026.11",   // cambia este texto cuando cambies materiales o precios
+  fechaActualizacion: "2026-11-24",
+  validezDias: 30,
+  recargoTerminacion: { "Ninguna": 0, "Relieve": 120, "Barniz brillo": 60, "Barniz mate": 60 },
+  descuentos: [ { desde: 200, porcentaje: 15 }, { desde: 50, porcentaje: 10 }, { desde: 10, porcentaje: 5 } ], // del tramo mayor al menor
+};
+
+/* Prepara los textos que muestran las tarjetas y el formulario (no hace falta tocarlo).
+   Para cálculos futuros, usar MATERIALES_CONFIG: allí el precio sigue siendo un número. */
+const MATERIALES = [];
+const prepararMateriales = () => {
+  MATERIALES.splice(0, MATERIALES.length, ...MATERIALES_CONFIG.map((m) => ({
+    ...m,
+    texto: m.descripcion,
+    medida: m.anchoMax + " × " + m.altoMax + " cm",
+    precio: "Desde $U " + m.precio,
+  })));
+};
+prepararMateriales();
+
+const TERMINACIONES = [
+  { nombre: "Relieve", texto: "Capas de tinta que crean volumen y textura que se siente al tacto." },
+  { nombre: "Barniz brillo", texto: "Superficie luminosa que resalta los colores y da un efecto premium." },
+  { nombre: "Barniz mate", texto: "Acabado suave y elegante, sin reflejos y con aspecto sobrio." },
+];
+
+const HORARIOS = [
+  { dia: "Lunes a viernes", hora: "9:00 a 18:00" },
+  { dia: "Sábados", hora: "9:00 a 13:00" },
+  { dia: "Domingos y feriados", hora: "Cerrado" },
+];
+
+/* =====================================================================
+   ALMACENAMIENTO (solo localStorage de este navegador, sin servidor)
+   Claves propias de esta aplicación (todas empiezan por «kodarvia-uv:»):
+     kodarvia-uv:config   → materiales, acabados y precios
+     kodarvia-uv:pedidos  → número del último pedido y lista de pedidos confirmados
+   Nunca se usa localStorage.clear(): así no se tocan las claves de otras aplicaciones.
+   ===================================================================== */
+const CLAVE_CONFIG = "kodarvia-uv:config";
+const CLAVE_PEDIDOS = "kodarvia-uv:pedidos";
+const EVENTO_ACTUALIZADO = "kodarvia-uv:actualizado";   // aviso interno para redibujar el formulario
+const ESQUEMA_ACTUAL = 2;   // versión del formato de los datos guardados (1 = antigua, sin marca; 2 = actual)
+const CLAVES_ALMACEN = { config: CLAVE_CONFIG, pedidos: CLAVE_PEDIDOS, respaldo: "kodarvia-uv:respaldo-v1", historial: "kodarvia-uv:migraciones" };
+
+// Datos sintéticos de la primera visita: dos pedidos de ejemplo. El siguiente pedido será UV-003.
+const PEDIDOS_EJEMPLO = [
+  { numero: "UV-001", estado: "confirmado", fechaConfirmacion: "2026-11-20T10:00:00.000Z", borradorId: null, cliente: "Bodega de Ejemplo", email: "bodega@ejemplo.com", materialId: "madera", material: "Madera", ancho: 20, alto: 30, cantidad: 40, terminacion: "Barniz mate", uso: "Regalo empresarial", detalle: "Pedido sintético de demostración.", totalEstimado: 18324, moneda: "UYU", versionCatalogo: "DEMO-2026.11", fechaPrecios: "2026-11-20", sintetico: true },
+  { numero: "UV-002", estado: "confirmado", fechaConfirmacion: "2026-11-22T15:30:00.000Z", borradorId: null, cliente: "Estudio Demo", email: "estudio@ejemplo.com", materialId: "acrilico", material: "Acrílico", ancho: 30, alto: 45, cantidad: 10, terminacion: "Relieve", uso: "Cartel o señalética", detalle: "Pedido sintético de demostración.", totalEstimado: 6484, moneda: "UYU", versionCatalogo: "DEMO-2026.11", fechaPrecios: "2026-11-20", sintetico: true },
+];
+
+// Simulador de fallos (para pruebas): NO borra ni cambia nada de lo guardado; solo hace que la página «crea» que algo falla.
+// Se apaga solo al recargar la página. Modos: "ninguno", "no_disponible", "escritura", "corrupto".
+/* Piezas intercambiables para las pruebas automáticas: por defecto son el almacenamiento y el reloj REALES. */
+const ALMACEN_REAL = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+let ALMACEN = ALMACEN_REAL;
+let RELOJ = () => new Date();
+const ahora = () => RELOJ();
+
+let FALLO_SIMULADO = "ninguno";
+const ponerFalloSimulado = (modo) => { FALLO_SIMULADO = modo; };
+const almacenLeer = (clave) => {
+  if (FALLO_SIMULADO === "no_disponible") throw new Error("localStorage no disponible (simulado)");
+  if (FALLO_SIMULADO === "corrupto" && clave === CLAVE_PEDIDOS) return "{datos-corruptos-simulados";
+  return ALMACEN.getItem(clave);
+};
+const almacenEscribir = (clave, texto) => {
+  if (FALLO_SIMULADO === "no_disponible") throw new Error("localStorage no disponible (simulado)");
+  if (FALLO_SIMULADO === "escritura") throw new Error("QuotaExceededError (simulado)");
+  ALMACEN.setItem(clave, texto);
+};
+const leerJSON = (clave) => { const t = almacenLeer(clave); return t === null ? null : JSON.parse(t); };
+const guardarJSON = (clave, valor) => {
+  const texto = JSON.stringify(valor);
+  almacenEscribir(clave, texto);
+  if (ALMACEN.getItem(clave) !== texto) throw new Error("No se pudo verificar el guardado.");
+};
+
+const configValida = (c) => !!(c && Array.isArray(c.materiales) && c.materiales.length > 0 &&
+  c.materiales.every((m) => m && typeof m.id === "string" && typeof m.nombre === "string" && typeof m.descripcion === "string" && m.anchoMax > 0 && m.altoMax > 0 && m.precio >= 0) &&
+  Array.isArray(c.acabados) && c.acabados.length > 0 && c.acabados.every((a) => a && typeof a.nombre === "string" && typeof a.texto === "string") &&
+  c.precios && typeof c.precios.fechaActualizacion === "string" && c.precios.validezDias > 0 && c.precios.recargoTerminacion && Array.isArray(c.precios.descuentos));
+
+/* Al abrir la página: si es la primera visita, guarda los datos sintéticos; si no, recupera lo guardado. */
+function iniciarAlmacenamiento() {
+  try {
+    let cfg = leerJSON(CLAVE_CONFIG);
+    if (cfg === null) {
+      cfg = convertirConfigV1aV2(JSON.parse(JSON.stringify({ materiales: MATERIALES_CONFIG, acabados: TERMINACIONES, precios: PRECIOS_CONFIG })));
+      guardarJSON(CLAVE_CONFIG, cfg);
+    } else if (!configValida(cfg)) {
+      throw new Error("Configuración guardada no válida.");
+    }
+    MATERIALES_CONFIG.splice(0, MATERIALES_CONFIG.length, ...cfg.materiales);
+    TERMINACIONES.splice(0, TERMINACIONES.length, ...cfg.acabados);
+    Object.assign(PRECIOS_CONFIG, cfg.precios);
+    prepararMateriales();
+    if (leerJSON(CLAVE_PEDIDOS) === null) guardarJSON(CLAVE_PEDIDOS, convertirPedidosV1aV2({ ultimoNumero: 2, pedidos: PEDIDOS_EJEMPLO, comandos: {} }));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, mensaje: "No se pudo usar el almacenamiento de este navegador. Puedes rellenar el formulario, pero no podrás confirmar pedidos." };
+  }
+}
+const ESTADO_ALMACENAMIENTO = iniciarAlmacenamiento();
+
+/* =====================================================================
+   MOTOR DE CONFIRMACIÓN (no tiene nada visual: solo reglas y guardado)
+   Entrada: un «comando» = { comandoId, datos, borradorId, versionCatalogo, fechaPrecios }
+   Salida:  { ok: true, numero, pedido, repetido }  o  { ok: false, codigo, error }
+   Reglas: el número definitivo solo se asigna aquí; el pedido, el contador y el registro
+   del comando se guardan en UNA sola escritura; si falla, se restaura el estado anterior.
+   ===================================================================== */
+const crearIdComando = () => "CMD-" + ahora().getTime().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 8).toUpperCase();
+const formatearNumero = (n) => "UV-" + String(n).padStart(3, "0");
+
+// «Huella»: resumen de los datos limpios, para saber si dos comandos traen exactamente los mismos datos.
+const huellaDatos = (d) => JSON.stringify([d.nombre.trim(), d.email.trim(), d.material, Number(d.ancho), Number(d.alto), Number(d.cantidad), d.terminacion, d.uso, d.detalle.trim()]);
+
+// Siguiente número: continúa desde el mayor número que haya entre los pedidos guardados.
+function numeroSiguiente(guardado) {
+  const mayor = guardado.pedidos.reduce((max, p) => {
+    const n = parseInt(String(p.numero).replace("UV-", ""), 10);
+    return isNaN(n) ? max : Math.max(max, n);
+  }, 0);
+  return Math.max(guardado.ultimoNumero, mayor) + 1;
+}
+
+function leerAlmacenPedidos() {
+  const corrupto = () => { const x = new Error("Datos de pedidos ilegibles."); x.codigo = "DATOS_CORRUPTOS"; return x; };
+  let g;
+  try { g = leerJSON(CLAVE_PEDIDOS); }
+  catch (e) { if (e instanceof SyntaxError) throw corrupto(); throw e; }
+  if (!g || !Array.isArray(g.pedidos) || typeof g.ultimoNumero !== "number") throw corrupto();
+  if (!g.comandos || typeof g.comandos !== "object") g.comandos = {};
+  if (!Array.isArray(g.ajustes)) g.ajustes = [];
+  return g;
+}
+
+// Para la pantalla de pruebas: cuántos pedidos hay y cuál es el último número.
+function resumenAlmacen() {
+  try { const g = leerAlmacenPedidos(); return { total: g.pedidos.length, ultimo: formatearNumero(numeroSiguiente(g) - 1) }; }
+  catch (e) { return null; }
+}
+
+/* ---- Catálogo versionado: lectura, comparación y recarga (sin nada visual) ---- */
+function leerCatalogoGuardado() {
+  try { const c = leerJSON(CLAVE_CONFIG); return configValida(c) ? c : null; } catch (e) { return null; }
+}
+
+// Vuelve a cargar en memoria el catálogo guardado (así el formulario usa los límites vigentes).
+function refrescarCatalogo() {
+  const cfg = leerCatalogoGuardado();
+  if (!cfg) return false;
+  MATERIALES_CONFIG.splice(0, MATERIALES_CONFIG.length, ...cfg.materiales);
+  TERMINACIONES.splice(0, TERMINACIONES.length, ...cfg.acabados);
+  Object.assign(PRECIOS_CONFIG, cfg.precios);
+  prepararMateriales();
+  return true;
+}
+
+// ¿El catálogo cambió desde que se preparó el borrador/comando? Compara la versión y los límites guardados.
+function catalogoCambio(ref, cat) {
+  const m0 = ref.medidas;
+  const mat = m0 && cat.materiales.find((m) => m.id === m0.materialId);
+  const limites = !!(m0 && mat && (m0.anchoMax !== mat.anchoMax || m0.altoMax !== mat.altoMax));
+  return ref.versionCatalogo !== cat.precios.versionCatalogo || limites;
+}
+
+// Para la pantalla de revisión: estado del catálogo y errores de medidas con los límites ACTUALES.
+function comprobarCatalogo(borrador, datos) {
+  const cat = leerCatalogoGuardado();
+  if (!cat) return null;
+  const errores = validar(datos, cat.materiales);
+  return { cambiado: catalogoCambio(borrador, cat), versionActual: cat.precios.versionCatalogo, errMedidas: [errores.ancho, errores.alto].filter(Boolean) };
+}
+
+
+const diasDesde = (fecha) => Math.floor((ahora().getTime() - new Date(fecha + "T00:00:00").getTime()) / 86400000);
+
+/* ---- Gestión de errores de almacenamiento: mensajes sencillos y sin tocar nada ---- */
+function describirFalloAlmacen(e, finTexto) {
+  const fin = finTexto || " No se ha creado ningún pedido ni se ha asignado número. Tu borrador sigue aquí.";
+  if (e && e.codigo === "DATOS_CORRUPTOS") return { ok: false, codigo: "DATOS_CORRUPTOS", error: "Los pedidos guardados en este navegador están dañados y no se pueden leer. Por seguridad no hemos tocado nada." + fin + " Puedes restaurar una copia de seguridad en la sección «Datos guardados», al final de la página." };
+  if (e && e.codigo === "MIGRACION_PENDIENTE") return { ok: false, codigo: "MIGRACION_PENDIENTE", error: "Hay datos antiguos que todavía no se han migrado al formato nuevo. Por seguridad no se confirman pedidos hasta completar la migración. No hemos tocado nada." + fin };
+  if (e && e.codigo === "CATALOGO_ILEGIBLE") return { ok: false, codigo: "CATALOGO_ILEGIBLE", error: "La configuración guardada (materiales y precios) está dañada o incompleta, así que no podemos comprobar tu pedido." + fin };
+  try { almacenLeer(CLAVE_PEDIDOS); }
+  catch (e2) { return { ok: false, codigo: "ALMACENAMIENTO_NO_DISPONIBLE", error: "Este navegador no permite guardar datos de la página (puede ser el modo privado o un bloqueo de datos del sitio)." + fin }; }
+  return { ok: false, codigo: "ERROR_ESCRITURA", error: "No se pudo guardar el pedido: el espacio del navegador está lleno o bloqueado. Los pedidos anteriores no se han modificado." + fin + " Puedes volver a intentarlo." };
+}
+
+// Revisa el almacén ahora mismo. Devuelve null si todo está bien o un aviso sencillo si algo falla.
+function diagnosticarAlmacenamiento() {
+  try { almacenLeer(CLAVE_PEDIDOS); }
+  catch (e) { return { codigo: "ALMACENAMIENTO_NO_DISPONIBLE", mensaje: "Este navegador no permite guardar datos de la página. Puedes preparar tu pedido, pero no podrás confirmarlo." }; }
+  try { leerAlmacenPedidos(); }
+  catch (e) { return { codigo: "DATOS_CORRUPTOS", mensaje: "Los pedidos guardados están dañados y no se pueden leer. No hemos tocado nada. Puedes preparar tu pedido, pero no confirmarlo hasta restaurar una copia de seguridad (sección «Datos guardados», al final de la página)." }; }
+  try { if (leerAlmacenPedidos().esquema !== ESQUEMA_ACTUAL) return { codigo: "MIGRACION_PENDIENTE", mensaje: "Hay datos antiguos que todavía no se han migrado al formato nuevo. Puedes preparar tu pedido, pero no confirmarlo hasta completar la migración (sección «Datos guardados», al final de la página)." }; } catch (e) { /* ya se avisó arriba */ }
+  if (!leerCatalogoGuardado()) return { codigo: "CONFIG_ILEGIBLE", mensaje: "La configuración guardada (materiales y precios) está dañada o incompleta. Puedes preparar tu pedido, pero no confirmarlo por ahora." };
+  return null;
+}
+
+/* ---- Copia de seguridad y restauración (validan TODO antes de escribir) ---- */
+const VERSIONES_COPIA = [2];   // versiones de copia de seguridad que esta aplicación reconoce
+const esObjeto = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const esEntero = (x) => Number.isInteger(x);
+const esTexto = (s) => typeof s === "string" && s.trim().length > 0;
+const esFecha = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s + "T00:00:00").getTime());
+
+// Copia de seguridad versión 2: catálogo (materiales, acabados y precios) + pedidos confirmados.
+function generarCopia() {
+  const catalogo = leerCatalogoGuardado();
+  if (!catalogo) throw new Error("Catálogo ilegible.");
+  return JSON.stringify({ formato: "kodarvia-uv-copia", version: 2, generada: ahora().toISOString(), catalogo, pedidos: leerAlmacenPedidos() }, null, 2);
+}
+
+// Valida el catálogo de la copia. Devuelve los IDs de material y los nombres de acabado válidos.
+function validarCatalogoCopia(cat, errores) {
+  const ids = new Set();
+  const nombres = new Set();
+  const acabados = new Set();
+  if (!Array.isArray(cat.materiales) || cat.materiales.length === 0) errores.push("El catálogo no tiene materiales.");
+  else cat.materiales.forEach((m, i) => {
+    const et = "Material " + (i + 1) + ": ";
+    if (!esObjeto(m)) { errores.push(et + "no es válido."); return; }
+    if (!esTexto(m.id) || !/^[a-z0-9-]+$/.test(m.id)) errores.push(et + "el ID debe tener solo minúsculas, números y guiones.");
+    else if (ids.has(m.id)) errores.push(et + "el ID «" + m.id + "» está repetido.");
+    else ids.add(m.id);
+    if (!esTexto(m.nombre)) errores.push(et + "falta el nombre.");
+    else if (nombres.has(m.nombre)) errores.push(et + "el nombre «" + m.nombre + "» está repetido.");
+    else nombres.add(m.nombre);
+    if (!esTexto(m.descripcion)) errores.push(et + "falta la descripción.");
+    if (!esEntero(m.anchoMax) || m.anchoMax < 1) errores.push(et + "el ancho máximo debe ser un entero de al menos 1 cm.");
+    if (!esEntero(m.altoMax) || m.altoMax < 1) errores.push(et + "el alto máximo debe ser un entero de al menos 1 cm.");
+    if (typeof m.precio !== "number" || !isFinite(m.precio) || m.precio < 0) errores.push(et + "el precio debe ser un número de 0 o más.");
+  });
+  if (!Array.isArray(cat.acabados) || cat.acabados.length === 0) errores.push("El catálogo no tiene acabados.");
+  else cat.acabados.forEach((a, i) => {
+    const et = "Acabado " + (i + 1) + ": ";
+    if (!esObjeto(a) || !esTexto(a.nombre) || !esTexto(a.texto)) { errores.push(et + "necesita nombre y descripción."); return; }
+    if (acabados.has(a.nombre)) errores.push(et + "el nombre «" + a.nombre + "» está repetido.");
+    acabados.add(a.nombre);
+  });
+  const p = cat.precios;
+  if (!esObjeto(p)) { errores.push("Faltan los datos de precios."); return { ids, acabados }; }
+  if (!esTexto(p.versionCatalogo)) errores.push("Falta la versión del catálogo.");
+  if (!esFecha(p.fechaActualizacion)) errores.push("La fecha de actualización de precios no es válida (formato AAAA-MM-DD).");
+  if (!esEntero(p.validezDias) || p.validezDias < 1) errores.push("Los días de validez de precios deben ser un entero de al menos 1.");
+  if (!esObjeto(p.recargoTerminacion)) errores.push("Faltan los recargos de terminación.");
+  else ["Ninguna", ...acabados].forEach((n) => {
+    const v = p.recargoTerminacion[n];
+    if (typeof v !== "number" || !isFinite(v) || v < 0) errores.push("Falta el recargo de «" + n + "» o no es válido.");
+  });
+  if (!Array.isArray(p.descuentos)) errores.push("Faltan los tramos de descuento.");
+  else p.descuentos.forEach((t, i) => {
+    if (!esObjeto(t) || !esEntero(t.desde) || t.desde < 1 || typeof t.porcentaje !== "number" || t.porcentaje < 0 || t.porcentaje > 100) errores.push("El tramo de descuento " + (i + 1) + " no es válido.");
+  });
+  return { ids, acabados };
+}
+
+// Valida TODA la copia sin escribir nada. Devuelve la lista de errores (vacía si es válida).
+function validarCopia(c) {
+  if (!esObjeto(c)) return ["El archivo no contiene una copia de seguridad de esta aplicación."];
+  const errores = [];
+  if (c.formato !== "kodarvia-uv-copia") errores.push("No es una copia de esta aplicación (falta la marca «kodarvia-uv-copia»).");
+  if (!VERSIONES_COPIA.includes(c.version)) errores.push("Versión de copia no reconocida (" + String(c.version) + "). Versiones reconocidas: " + VERSIONES_COPIA.join(", ") + ".");
+  if (!esObjeto(c.catalogo)) errores.push("Falta el catálogo (materiales, acabados y precios).");
+  if (!esObjeto(c.pedidos) || !Array.isArray(c.pedidos.pedidos)) errores.push("Faltan los pedidos.");
+  if (errores.length > 0) return errores;   // sin la estructura correcta no se sigue
+
+  const { ids, acabados } = validarCatalogoCopia(c.catalogo, errores);
+  const p = c.pedidos;
+  const matPorId = new Map((Array.isArray(c.catalogo.materiales) ? c.catalogo.materiales : []).filter(esObjeto).map((m) => [m.id, m]));
+  const versionCat = esObjeto(c.catalogo.precios) ? c.catalogo.precios.versionCatalogo : null;
+  const terminaciones = ["Ninguna", ...acabados];
+  const numeros = new Set();
+  const comandos = new Set();
+  const borradores = new Set();
+  p.pedidos.forEach((x, i) => {
+    if (!esObjeto(x)) { errores.push("Pedido " + (i + 1) + ": no es válido."); return; }
+    const m = typeof x.numero === "string" ? /^UV-(\d{3,})$/.exec(x.numero) : null;
+    if (!m) errores.push("Pedido " + (i + 1) + ": el número no es válido (UV-001, UV-002...).");
+    else if (numeros.has(x.numero)) errores.push("El número " + x.numero + " está repetido.");
+    else numeros.add(x.numero);
+    const nom = m ? x.numero : "Pedido " + (i + 1);
+    const e = (t) => errores.push(nom + ": " + t);
+    if (x.estado !== "confirmado") e("el estado debe ser «confirmado».");
+    if (typeof x.fechaConfirmacion !== "string" || isNaN(Date.parse(x.fechaConfirmacion))) e("la fecha de confirmación no es válida.");
+    if (!esTexto(x.cliente) || x.cliente.trim().length < REGLAS.nombreMin || x.cliente.trim().length > REGLAS.nombreMax) e("el nombre o empresa debe tener entre " + REGLAS.nombreMin + " y " + REGLAS.nombreMax + " caracteres.");
+    if (typeof x.email !== "string" || !ES_EMAIL.test(x.email.trim())) e("el correo no es válido.");
+    const mat = matPorId.get(x.materialId);
+    if (!mat) e("el material «" + String(x.materialId) + "» no existe en el catálogo de la copia.");
+    if (!esTexto(x.material)) e("falta el nombre del material.");
+    [["ancho", "anchoMax"], ["alto", "altoMax"]].forEach(([k, mk]) => {
+      if (!esEntero(x[k]) || x[k] < 1) e("el " + k + " debe ser un entero de al menos 1 cm.");
+      else if (mat && x.versionCatalogo === versionCat && x[k] > mat[mk]) e("el " + k + " (" + x[k] + " cm) supera el máximo de " + mat.nombre + " (" + mat[mk] + " cm).");
+    });
+    if (!esEntero(x.cantidad) || x.cantidad < REGLAS.cantidadMin || x.cantidad > REGLAS.cantidadMax) e("la cantidad debe ser un entero entre " + REGLAS.cantidadMin + " y " + REGLAS.cantidadMax + ".");
+    if (!terminaciones.includes(x.terminacion)) e("la terminación no existe en el catálogo de la copia.");
+    if (!USOS_FORM.includes(x.uso)) e("el uso no es válido.");
+    if (typeof x.detalle !== "string" || x.detalle.length > REGLAS.detalleMax) e("el detalle debe ser texto de " + REGLAS.detalleMax + " caracteres como máximo.");
+    if (x.totalEstimado !== null && (typeof x.totalEstimado !== "number" || !isFinite(x.totalEstimado) || x.totalEstimado < 0)) e("el importe estimado no es válido.");
+    if (!esTexto(x.versionCatalogo)) e("falta la versión de catálogo.");
+    if (!esFecha(x.fechaPrecios)) e("la fecha de precios no es válida.");
+    if (x.historial !== undefined && (!Array.isArray(x.historial) || x.historial.some((h) => !esObjeto(h) || !esTexto(h.evento) || typeof h.fecha !== "string" || isNaN(Date.parse(h.fecha))))) e("el historial no es válido.");
+    if (x.comandoId !== undefined) {
+      if (!esTexto(x.comandoId)) e("el ID de comando no es válido.");
+      else if (comandos.has(x.comandoId)) e("el ID de comando «" + x.comandoId + "» está repetido.");
+      else comandos.add(x.comandoId);
+    }
+    if (x.borradorId !== null && x.borradorId !== undefined) {
+      if (!esTexto(x.borradorId)) e("el ID de borrador no es válido.");
+      else if (borradores.has(x.borradorId)) e("el ID de borrador «" + x.borradorId + "» está repetido.");
+      else borradores.add(x.borradorId);
+    }
+  });
+
+  // Numeración: consecutiva desde UV-001 y coherente con el último número.
+  if (!esEntero(p.ultimoNumero) || p.ultimoNumero < 0) errores.push("El último número no es válido.");
+  else {
+    const n = p.pedidos.length;
+    if (numeros.size === n) {
+      for (let k = 1; k <= n; k++) {
+        if (!numeros.has(formatearNumero(k))) { errores.push("La numeración no es consecutiva: falta " + formatearNumero(k) + "."); break; }
+      }
+    }
+    if (p.ultimoNumero !== n) errores.push("El último número (" + p.ultimoNumero + ") no coincide con la cantidad de pedidos (" + n + ").");
+  }
+
+  if (p.comandos !== undefined) {
+    if (!esObjeto(p.comandos)) errores.push("El registro de comandos no es válido.");
+    else Object.entries(p.comandos).forEach(([id, r]) => {
+      if (!esObjeto(r) || !esTexto(r.huella) || !numeros.has(r.numero)) errores.push("El comando " + id + " no es válido o apunta a un pedido que no existe.");
+    });
+  }
+  // Ajustes (historial): cada uno vinculado a un pedido existente, con ID consecutivo, fecha, motivo y cambios coherentes.
+  if (p.ajustes !== undefined) {
+    if (!Array.isArray(p.ajustes)) errores.push("Los ajustes no son válidos.");
+    else {
+      const idsAj = new Set();
+      const cmdAj = new Set();
+      const cuenta = {};
+      const estados = {};
+      p.pedidos.forEach((x) => { if (esObjeto(x) && typeof x.numero === "string") estados[x.numero] = estadoActualPedido(x, []); });
+      p.ajustes.forEach((a, i) => {
+        const et = "Ajuste " + (i + 1) + ": ";
+        if (!esObjeto(a)) { errores.push(et + "no es válido."); return; }
+        if (!estados[a.pedidoNumero]) { errores.push(et + "apunta a un pedido que no existe."); return; }
+        cuenta[a.pedidoNumero] = (cuenta[a.pedidoNumero] || 0) + 1;
+        const esperado = a.pedidoNumero + "-A" + cuenta[a.pedidoNumero];
+        if (a.id !== esperado) errores.push(et + "el ID debe ser «" + esperado + "».");
+        else if (idsAj.has(a.id)) errores.push(et + "el ID «" + a.id + "» está repetido.");
+        idsAj.add(a.id);
+        if (!esTexto(a.comandoId) || cmdAj.has(a.comandoId)) errores.push(et + "el ID de comando falta o está repetido.");
+        else cmdAj.add(a.comandoId);
+        if (typeof a.fecha !== "string" || isNaN(Date.parse(a.fecha))) errores.push(et + "la fecha no es válida.");
+        if (!esTexto(a.motivo) || a.motivo.trim().length < 5 || a.motivo.length > 300) errores.push(et + "el motivo debe tener entre 5 y 300 caracteres.");
+        if (!Array.isArray(a.cambios) || a.cambios.length === 0) { errores.push(et + "no registra ningún cambio."); return; }
+        a.cambios.forEach((ch) => {
+          if (!esObjeto(ch) || ![...CAMPOS_AJUSTABLES, "totalEstimado"].includes(ch.campo)) { errores.push(et + "un cambio tiene un campo no permitido."); return; }
+          if (String(estados[a.pedidoNumero][ch.campo]) !== String(ch.antes)) errores.push(et + "el valor anterior de «" + ch.campo + "» no coincide con el historial.");
+          const err = errorDeCampo(ch.campo, ch.despues, { materialIds: ids, terminaciones });
+          if (err) errores.push(et + err);
+          estados[a.pedidoNumero][ch.campo] = ch.despues;
+        });
+      });
+    }
+  }
+  return errores;
+}
+
+// Paso 1 de una restauración: lee y valida TODO el texto. No escribe nada en el almacenamiento.
+function analizarCopia(texto) {
+  let obj;
+  try { obj = JSON.parse(String(texto).replace(/^\uFEFF/, "")); }
+  catch (e) { return { ok: false, error: "El archivo no es un JSON válido. No se ha cambiado nada.", errores: [] }; }
+  const errores = validarCopia(obj);
+  if (errores.length > 0) return { ok: false, error: "El archivo no es una copia válida y se ha rechazado completo. No se ha cambiado nada.", errores };
+  return {
+    ok: true, copia: obj,
+    resumen: {
+      pedidos: obj.pedidos.pedidos.length, ajustes: Array.isArray(obj.pedidos.ajustes) ? obj.pedidos.ajustes.length : 0, ultimo: formatearNumero(obj.pedidos.ultimoNumero),
+      materiales: obj.catalogo.materiales.length, acabados: obj.catalogo.acabados.length,
+      versionCatalogo: obj.catalogo.precios.versionCatalogo, fechaPrecios: obj.catalogo.precios.fechaActualizacion, generada: obj.generada,
+    },
+  };
+}
+
+// Paso 2: aplica una copia ya validada. Si algo falla, devuelve las dos claves a como estaban.
+function aplicarCopia(copia) {
+  const crudo = (clave) => { try { return ALMACEN.getItem(clave); } catch (e) { return undefined; } };
+  const antes = [[CLAVE_CONFIG, crudo(CLAVE_CONFIG)], [CLAVE_PEDIDOS, crudo(CLAVE_PEDIDOS)]];
+  try {
+    guardarJSON(CLAVE_CONFIG, convertirConfigV1aV2({ materiales: copia.catalogo.materiales, acabados: copia.catalogo.acabados, precios: copia.catalogo.precios }));
+    guardarJSON(CLAVE_PEDIDOS, convertirPedidosV1aV2({ ultimoNumero: copia.pedidos.ultimoNumero, pedidos: copia.pedidos.pedidos, comandos: copia.pedidos.comandos || {}, ajustes: copia.pedidos.ajustes || [] }));
+    return { ok: true };
+  } catch (e) {
+    try {
+      antes.forEach(([clave, valor]) => {
+        if (valor === undefined) return;
+        if (valor === null) ALMACEN.removeItem(clave);
+        else if (ALMACEN.getItem(clave) !== valor) ALMACEN.setItem(clave, valor);
+      });
+    } catch (e2) { /* sin más opciones */ }
+    return { ok: false, error: "No se pudo guardar la copia en este navegador. Se ha dejado todo como estaba: no se ha cambiado nada." };
+  }
+}
+
+// Restaura una copia desde texto (usado por la sección «Datos guardados»): valida y luego aplica.
+function restaurarCopia(texto) {
+  const a = analizarCopia(texto);
+  if (!a.ok) return a;
+  const r = aplicarCopia(a.copia);
+  if (!r.ok) return { ok: false, error: r.error, errores: [] };
+  refrescarCatalogo();
+  return { ok: true, total: a.resumen.pedidos };
+}
+
+// SOLO PARA PRUEBAS: cambia la fecha de actualización de precios del catálogo guardado.
+function cambiarFechaPrecios(fecha) {
+  try {
+    const cfg = leerJSON(CLAVE_CONFIG);
+    if (!configValida(cfg)) return false;
+    const nuevo = JSON.parse(JSON.stringify(cfg));
+    nuevo.precios.fechaActualizacion = fecha;
+    guardarJSON(CLAVE_CONFIG, nuevo);
+    return true;
+  } catch (e) { return false; }
+}
+
+/* =====================================================================
+   MIGRACIÓN DEL ALMACENAMIENTO: versión 1 → versión 2 (no tiene nada visual)
+   Versión 1 = datos antiguos, sin marca de versión.
+   Versión 2 = marca «esquema: 2» en la configuración y en los pedidos, y cada pedido
+   lleva un «historial» (lista de eventos). Los IDs y los números NO cambian.
+   Pasos: detectar → convertir (solo en memoria) → validar todo → copia de seguridad
+   → escribir. Si algo falla, los datos originales se quedan exactamente como estaban.
+   ===================================================================== */
+function convertirConfigV1aV2(cfg) {
+  return { esquema: ESQUEMA_ACTUAL, materiales: cfg.materiales, acabados: cfg.acabados, precios: cfg.precios };
+}
+
+function convertirPedidosV1aV2(almacen) {
+  const pedidos = almacen.pedidos.map((p) => (p && typeof p === "object" && Array.isArray(p.historial))
+    ? p
+    : { ...p, historial: [{ evento: "confirmado", fecha: p.fechaConfirmacion, numero: p.numero }] });
+  const comandos = { ...(almacen.comandos && typeof almacen.comandos === "object" ? almacen.comandos : {}) };
+  pedidos.forEach((p) => {
+    // Si un pedido antiguo tiene ID de comando pero no está en el registro, se reconstruye (así la idempotencia sigue funcionando).
+    if (typeof p.comandoId === "string" && !comandos[p.comandoId]) {
+      comandos[p.comandoId] = { huella: huellaDatos({ nombre: String(p.cliente), email: String(p.email), material: p.materialId, ancho: p.ancho, alto: p.alto, cantidad: p.cantidad, terminacion: p.terminacion, uso: p.uso, detalle: String(p.detalle || "") }), numero: p.numero, fecha: p.fechaConfirmacion };
+    }
+  });
+  return { esquema: ESQUEMA_ACTUAL, ultimoNumero: almacen.ultimoNumero, pedidos, comandos, ajustes: Array.isArray(almacen.ajustes) ? almacen.ajustes : [] };
+}
+
+// ¿Se conservan los pedidos, los números y todos los IDs al convertir?
+function conservaDatos(antes, despues) {
+  const lista = (s, c) => JSON.stringify(s.pedidos.map((p) => String(p[c])));
+  return antes.pedidos.length === despues.pedidos.length && antes.ultimoNumero === despues.ultimoNumero &&
+    ["numero", "borradorId", "comandoId", "materialId"].every((c) => lista(antes, c) === lista(despues, c));
+}
+
+const catalogoDeMemoria = () => ({ materiales: MATERIALES_CONFIG, acabados: TERMINACIONES, precios: PRECIOS_CONFIG });
+
+// Devuelve "1", "2", "sin datos", "desconocido" o "ilegible" según la versión de los pedidos guardados.
+function detectarEsquema(k = CLAVES_ALMACEN) {
+  try {
+    const t = almacenLeer(k.pedidos);
+    if (t === null) return "sin datos";
+    const p = JSON.parse(t);
+    if (esObjeto(p) && p.esquema === ESQUEMA_ACTUAL) return "2";
+    if (esObjeto(p) && esEntero(p.ultimoNumero) && Array.isArray(p.pedidos)) return "1";
+    return "desconocido";
+  } catch (e) { return "ilegible"; }
+}
+
+function leerHistorialMigraciones(k = CLAVES_ALMACEN) {
+  try { const t = almacenLeer(k.historial); const l = t === null ? [] : JSON.parse(t); return Array.isArray(l) ? l : []; }
+  catch (e) { return []; }
+}
+
+// El historial de migraciones es solo informativo: si no se puede escribir, no pasa nada.
+function anotarHistorial(k, entrada) {
+  try { almacenEscribir(k.historial, JSON.stringify([...leerHistorialMigraciones(k), entrada].slice(-20))); }
+  catch (e) { /* solo informativo */ }
+}
+
+function migrarAlmacenamiento(k = CLAVES_ALMACEN) {
+  const registrar = (resultado, extra) => anotarHistorial(k, { fecha: ahora().toISOString(), de: 1, a: ESQUEMA_ACTUAL, resultado, ...extra });
+  const fallo = (error, errores) => { registrar("error", { error }); return { estado: "error", error, errores: errores || [] }; };
+  let crudoCfg, crudoPed;
+  try { crudoCfg = almacenLeer(k.config); crudoPed = almacenLeer(k.pedidos); }
+  catch (e) { return { estado: "error", error: "No se puede leer el almacenamiento de este navegador. No se ha cambiado nada.", errores: [] }; }
+  let cfg, ped;
+  try {
+    cfg = crudoCfg === null ? null : JSON.parse(crudoCfg);
+    ped = crudoPed === null ? null : JSON.parse(crudoPed);
+  } catch (e) { return fallo("Los datos guardados están dañados y no se pueden leer. No se ha migrado ni cambiado nada."); }
+  const cfgAntigua = cfg !== null && !(esObjeto(cfg) && cfg.esquema === ESQUEMA_ACTUAL);
+  const pedAntiguos = ped !== null && !(esObjeto(ped) && ped.esquema === ESQUEMA_ACTUAL);
+  if (!cfgAntigua && !pedAntiguos) return { estado: "al_dia" };
+
+  // 1) Detectar: solo se migran datos que tengan la forma de la versión 1.
+  if (cfgAntigua && !configValida(cfg)) return fallo("La configuración guardada no tiene la forma de la versión 1. No se ha cambiado nada.");
+  if (pedAntiguos && !(esObjeto(ped) && esEntero(ped.ultimoNumero) && Array.isArray(ped.pedidos) && ped.pedidos.every(esObjeto))) return fallo("Los pedidos guardados no tienen la forma de la versión 1. No se ha cambiado nada.");
+
+  // 2) Convertir (solo en memoria, sin escribir nada).
+  let cfg2, ped2;
+  try {
+    cfg2 = cfg === null ? null : (cfgAntigua ? convertirConfigV1aV2(cfg) : cfg);
+    ped2 = ped === null ? null : (pedAntiguos ? convertirPedidosV1aV2(ped) : ped);
+  } catch (e) { return fallo("No se pudieron convertir los datos antiguos. No se ha cambiado nada."); }
+
+  // 3) Validar TODO lo convertido con las reglas del dominio.
+  let errores;
+  try { errores = validarCopia({ formato: "kodarvia-uv-copia", version: 2, catalogo: cfg2 || catalogoDeMemoria(), pedidos: ped2 || { ultimoNumero: 0, pedidos: [] } }); }
+  catch (e) { return fallo("No se pudieron validar los datos. No se ha cambiado nada."); }
+  if (errores.length > 0) return fallo("Los datos antiguos no cumplen las reglas y no se han migrado. No se ha cambiado nada.", errores);
+  if (ped !== null && ped2 !== null && !conservaDatos(ped, ped2)) return fallo("La conversión no conserva todos los IDs y números. No se ha cambiado nada.");
+
+  // 4) Copia de seguridad ANTES de escribir (si no se puede crear, no se migra).
+  try {
+    almacenEscribir(k.respaldo, JSON.stringify({ creado: ahora().toISOString(), de: 1, a: ESQUEMA_ACTUAL, config: crudoCfg, pedidos: crudoPed }));
+    if (ALMACEN.getItem(k.respaldo) === null) throw new Error("respaldo");
+  } catch (e) { return fallo("No se pudo crear la copia de seguridad previa, así que no se ha migrado nada."); }
+
+  // 5) Escribir y comprobar. Si algo falla, se devuelve todo a como estaba.
+  try {
+    if (cfg2 !== null && cfgAntigua) guardarJSON(k.config, cfg2);
+    if (ped2 !== null && pedAntiguos) {
+      guardarJSON(k.pedidos, ped2);
+      if (!conservaDatos(ped, JSON.parse(ALMACEN.getItem(k.pedidos)))) throw new Error("conservación");
+    }
+  } catch (e) {
+    try {
+      [[k.config, crudoCfg], [k.pedidos, crudoPed]].forEach(([clave, valor]) => {
+        if (valor === null) ALMACEN.removeItem(clave);
+        else if (ALMACEN.getItem(clave) !== valor) ALMACEN.setItem(clave, valor);
+      });
+    } catch (e2) { /* sin más opciones */ }
+    return fallo("No se pudo guardar la migración. Se ha dejado todo como estaba.");
+  }
+  const total = ped2 ? ped2.pedidos.length : 0;
+  registrar("migrado", { pedidos: total, ultimoNumero: ped2 ? ped2.ultimoNumero : 0, respaldo: k.respaldo });
+  return { estado: "migrado", pedidos: total };
+}
+
+const reintentarMigracion = () => { ESTADO_MIGRACION = migrarAlmacenamiento(); return ESTADO_MIGRACION; };
+
+/* ---- Pruebas de migración: usan claves temporales (kodarvia-uv:prueba-...), nunca los datos reales ---- */
+const CLAVES_PRUEBA = { config: "kodarvia-uv:prueba-config", pedidos: "kodarvia-uv:prueba-pedidos", respaldo: "kodarvia-uv:prueba-respaldo", historial: "kodarvia-uv:prueba-migraciones" };
+
+function datosPruebaV1() {
+  const config = {
+    materiales: [
+      { id: "madera", nombre: "Madera", descripcion: "Material de prueba.", anchoMax: 60, altoMax: 90, precio: 380 },
+      { id: "acrilico", nombre: "Acrílico", descripcion: "Material de prueba.", anchoMax: 60, altoMax: 90, precio: 450 },
+    ],
+    acabados: [{ nombre: "Relieve", texto: "Prueba." }, { nombre: "Barniz brillo", texto: "Prueba." }, { nombre: "Barniz mate", texto: "Prueba." }],
+    precios: { versionCatalogo: "TEST-1", fechaActualizacion: "2026-11-20", validezDias: 30, recargoTerminacion: { "Ninguna": 0, "Relieve": 120, "Barniz brillo": 60, "Barniz mate": 60 }, descuentos: [{ desde: 10, porcentaje: 5 }] },
+  };
+  const pedido = (n, extra) => ({ numero: "UV-00" + n, estado: "confirmado", fechaConfirmacion: "2026-11-2" + n + "T10:00:00.000Z", borradorId: null, cliente: "Cliente de prueba " + n, email: "prueba" + n + "@ejemplo.com", materialId: "madera", material: "Madera", ancho: 20, alto: 30, cantidad: 10 * n, terminacion: "Relieve", uso: "Regalo empresarial", detalle: "", totalEstimado: 1000 * n, moneda: "UYU", versionCatalogo: "TEST-1", fechaPrecios: "2026-11-20", sintetico: false, ...extra });
+  return { config, pedidos: { ultimoNumero: 3, pedidos: [pedido(1, { borradorId: "BORR-AAA111" }), pedido(2, { borradorId: "BORR-BBB222", comandoId: "CMD-PRUEBA-2" }), pedido(3, { materialId: "acrilico", material: "Acrílico", comandoId: "CMD-PRUEBA-3" })] } };
+}
+
+function ejecutarPruebasMigracion() {
+  if (FALLO_SIMULADO !== "ninguno") return [{ nombre: "Pruebas no ejecutadas", ok: false, detalle: "Pon el simulador de fallos en «Ninguno» y vuelve a probar." }];
+  const k = CLAVES_PRUEBA;
+  const resultados = [];
+  const anotar = (nombre, ok, detalle) => resultados.push({ nombre, ok: !!ok, detalle });
+  const limpiar = () => { try { Object.values(k).forEach((c) => ALMACEN.removeItem(c)); } catch (e) { /* nada */ } };
+  try {
+    // Migración válida: datos antiguos correctos.
+    limpiar();
+    const v1 = datosPruebaV1();
+    const crudoCfg = JSON.stringify(v1.config);
+    const crudoPed = JSON.stringify(v1.pedidos);
+    ALMACEN.setItem(k.config, crudoCfg);
+    ALMACEN.setItem(k.pedidos, crudoPed);
+    const antes = detectarEsquema(k);
+    const r = migrarAlmacenamiento(k);
+    const nuevo = JSON.parse(ALMACEN.getItem(k.pedidos));
+    const respaldo = JSON.parse(ALMACEN.getItem(k.respaldo) || "null");
+    anotar("1. Migración válida", antes === "1" && r.estado === "migrado" && nuevo.esquema === 2 && nuevo.pedidos.every((p) => Array.isArray(p.historial) && p.historial.length === 1) && !!respaldo && respaldo.pedidos === crudoPed && respaldo.config === crudoCfg,
+      "Detectada versión " + antes + ", resultado: " + r.estado + ". Se creó la copia previa con los datos originales y cada pedido tiene su historial.");
+    anotar("3. Los IDs se conservan", ["numero", "borradorId", "comandoId", "materialId"].every((c) => JSON.stringify(v1.pedidos.pedidos.map((p) => p[c])) === JSON.stringify(nuevo.pedidos.map((p) => p[c]))) && !!nuevo.comandos["CMD-PRUEBA-2"] && nuevo.comandos["CMD-PRUEBA-2"].numero === "UV-002" && !!nuevo.comandos["CMD-PRUEBA-3"] && nuevo.comandos["CMD-PRUEBA-3"].numero === "UV-003",
+      "Números, IDs de borrador, de comando y de material iguales antes y después; el registro de comandos quedó completo.");
+    anotar("4. Los pedidos no desaparecen", nuevo.pedidos.length === v1.pedidos.pedidos.length && nuevo.ultimoNumero === 3 && nuevo.pedidos.map((p) => p.numero).join() === "UV-001,UV-002,UV-003",
+      "Antes: " + v1.pedidos.pedidos.length + " pedidos. Después: " + nuevo.pedidos.length + " pedidos (" + nuevo.pedidos.map((p) => p.numero).join(", ") + ").");
+    anotar("5. Repetir la migración no cambia nada", migrarAlmacenamiento(k).estado === "al_dia", "Al ejecutarla otra vez, los datos ya están en la versión 2.");
+
+    // Migración inválida: el pedido 2 tiene el mismo número que el pedido 1.
+    limpiar();
+    const malo = datosPruebaV1();
+    malo.pedidos.pedidos[1].numero = "UV-001";
+    const cfgMalo = JSON.stringify(malo.config);
+    const pedMalo = JSON.stringify(malo.pedidos);
+    ALMACEN.setItem(k.config, cfgMalo);
+    ALMACEN.setItem(k.pedidos, pedMalo);
+    const r2 = migrarAlmacenamiento(k);
+    anotar("2. Migración inválida", r2.estado === "error" && r2.errores.length > 0 && ALMACEN.getItem(k.config) === cfgMalo && ALMACEN.getItem(k.pedidos) === pedMalo && ALMACEN.getItem(k.respaldo) === null && detectarEsquema(k) === "1",
+      "Con un número repetido, se rechazó. Los datos originales quedaron idénticos (letra por letra) y no se creó ninguna copia.");
+  } catch (e) {
+    anotar("Error inesperado en las pruebas", false, String(e && e.message));
+  } finally { limpiar(); }
+  return resultados.sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+/* =====================================================================
+   HISTORIAL DE PEDIDOS Y AJUSTES (no tiene nada visual)
+   Regla: un pedido confirmado NUNCA se sobrescribe ni se elimina. Si hay que corregir algo,
+   se crea un AJUSTE vinculado al pedido original (ID tipo UV-003-A1) que guarda la fecha,
+   el motivo y cada cambio (valor anterior → valor nuevo). Los ajustes solo se añaden, nunca se editan.
+   Los valores ACTUALES de un pedido = valores originales + sus ajustes, en orden.
+
+   LIMITACIÓN DE LA DEMO (sin permisos reales): esta aplicación no tiene servidor ni usuarios.
+   Cualquiera que abra la página puede crear ajustes, y no se sabe quién los hizo (el campo
+   «autor» es siempre un texto fijo). En un sistema real, crear ajustes requeriría iniciar sesión,
+   permisos por rol y registrar el autor; además, los datos estarían en un servidor y no en el navegador.
+   ===================================================================== */
+const CAMPOS_AJUSTABLES = ["cliente", "email", "materialId", "ancho", "alto", "cantidad", "terminacion", "uso", "detalle"];
+const CAMPOS_QUE_AFECTAN_PRECIO = ["materialId", "ancho", "alto", "cantidad", "terminacion"];
+const crearIdAjuste = () => "AJU-" + ahora().getTime().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 8).toUpperCase();
+
+// Valores actuales de un pedido: los originales más los cambios de sus ajustes. No modifica el pedido.
+function estadoActualPedido(pedido, ajustes) {
+  const estado = {};
+  CAMPOS_AJUSTABLES.forEach((c) => { estado[c] = pedido[c]; });
+  estado.totalEstimado = pedido.totalEstimado === undefined ? null : pedido.totalEstimado;
+  ajustes.filter((a) => a.pedidoNumero === pedido.numero).forEach((a) => a.cambios.forEach((ch) => { estado[ch.campo] = ch.despues; }));
+  return estado;
+}
+
+// Compara los valores actuales con los datos del formulario de ajuste (texto) y lista lo que cambia.
+function calcularCambios(actual, d) {
+  const nuevo = { cliente: d.nombre.trim(), email: d.email.trim(), materialId: d.material, ancho: Number(d.ancho), alto: Number(d.alto), cantidad: Number(d.cantidad), terminacion: d.terminacion, uso: d.uso, detalle: d.detalle.trim() };
+  return CAMPOS_AJUSTABLES.filter((c) => String(actual[c]) !== String(nuevo[c])).map((c) => ({ campo: c, antes: actual[c], despues: nuevo[c] }));
+}
+
+// Revisa un valor suelto de un ajuste (se usa al validar copias de seguridad).
+function errorDeCampo(campo, v, ctx) {
+  switch (campo) {
+    case "cliente": return esTexto(v) && v.trim().length >= REGLAS.nombreMin && v.trim().length <= REGLAS.nombreMax ? null : "el nombre o empresa no es válido.";
+    case "email": return typeof v === "string" && ES_EMAIL.test(v.trim()) ? null : "el correo no es válido.";
+    case "materialId": return ctx.materialIds.has(v) ? null : "el material no existe en el catálogo de la copia.";
+    case "ancho": case "alto": return esEntero(v) && v >= 1 ? null : "una medida no es válida.";
+    case "cantidad": return esEntero(v) && v >= REGLAS.cantidadMin && v <= REGLAS.cantidadMax ? null : "la cantidad no es válida.";
+    case "terminacion": return ctx.terminaciones.includes(v) ? null : "la terminación no existe en el catálogo de la copia.";
+    case "uso": return USOS_FORM.includes(v) ? null : "el uso no es válido.";
+    case "detalle": return typeof v === "string" && v.length <= REGLAS.detalleMax ? null : "el detalle no es válido.";
+    case "totalEstimado": return v === null || (typeof v === "number" && isFinite(v) && v >= 0) ? null : "el importe no es válido.";
+    default: return "campo desconocido.";
+  }
+}
+
+// Crea un ajuste. Entrada: { comandoId, pedidoNumero, datos (como el formulario), motivo }.
+// Si se repite el mismo comando con los mismos datos, devuelve el ajuste original. Una sola escritura; si falla, se restaura.
+function crearAjuste(cmd) {
+  const FIN = " No se ha guardado ningún ajuste y los pedidos anteriores no se han modificado. Lo que escribiste sigue aquí.";
+  const rechazo = (codigo, error, extra) => ({ ok: false, codigo, error: error + FIN, ...extra });
+  if (!cmd || !esTexto(cmd.comandoId) || !esTexto(cmd.pedidoNumero) || !esObjeto(cmd.datos)) return rechazo("COMANDO_INVALIDO", "El ajuste no es válido.");
+  let textoAnterior = null;
+  try {
+    textoAnterior = ALMACEN.getItem(CLAVE_PEDIDOS);
+    const g = leerAlmacenPedidos();
+    if (g.esquema !== ESQUEMA_ACTUAL) { const x = new Error("Migración pendiente."); x.codigo = "MIGRACION_PENDIENTE"; throw x; }
+    const motivo = String(cmd.motivo || "").trim();
+    const huella = JSON.stringify([cmd.pedidoNumero, motivo, huellaDatos(cmd.datos)]);
+    const previo = g.ajustes.find((a) => a.comandoId === cmd.comandoId);
+    if (previo) {
+      if (previo.huella !== huella) return rechazo("COMANDO_REUTILIZADO", "Este ID de comando ya se usó con datos diferentes.");
+      return { ok: true, ajuste: previo, repetido: true };
+    }
+    const pedido = g.pedidos.find((p) => p.numero === cmd.pedidoNumero);
+    if (!pedido) return rechazo("PEDIDO_INEXISTENTE", "El pedido «" + cmd.pedidoNumero + "» no existe.");
+    if (motivo.length < 5 || motivo.length > 300) return rechazo("MOTIVO_INVALIDO", "Escribe el motivo del ajuste (entre 5 y 300 caracteres).");
+    const catalogo = leerCatalogoGuardado();
+    if (!catalogo) { const x = new Error("Catálogo ilegible."); x.codigo = "CATALOGO_ILEGIBLE"; throw x; }
+    const errores = validar(cmd.datos, catalogo.materiales);
+    if (Object.keys(errores).length > 0) return rechazo("DATOS_INVALIDOS", "Hay datos no válidos.", { errores });
+    const actual = estadoActualPedido(pedido, g.ajustes);
+    const cambios = calcularCambios(actual, cmd.datos);
+    if (cambios.length === 0) return rechazo("SIN_CAMBIOS", "No hay ningún cambio respecto a los valores actuales.");
+    // Si cambia algo que afecta al precio, se recalcula el importe estimado (solo si los precios están vigentes).
+    let importeRecalculado = false;
+    if (cambios.some((c) => CAMPOS_QUE_AFECTAN_PRECIO.includes(c.campo))) {
+      const precio = calcularPrecio(cmd.datos, errores);
+      if (precio.estado === "ok") {
+        importeRecalculado = true;
+        const nuevoImporte = Math.round(precio.total);
+        if (nuevoImporte !== actual.totalEstimado) cambios.push({ campo: "totalEstimado", antes: actual.totalEstimado, despues: nuevoImporte });
+      }
+    }
+    const n = g.ajustes.filter((a) => a.pedidoNumero === pedido.numero).length + 1;
+    const ajuste = {
+      id: pedido.numero + "-A" + n, pedidoNumero: pedido.numero, comandoId: cmd.comandoId, huella,
+      fecha: ahora().toISOString(), motivo, cambios, importeRecalculado,
+      autor: "usuario de la demo (sin identificar)", versionCatalogo: catalogo.precios.versionCatalogo,
+    };
+    guardarJSON(CLAVE_PEDIDOS, { ...g, ajustes: [...g.ajustes, ajuste] });
+    return { ok: true, ajuste, repetido: false };
+  } catch (e) {
+    try { if (textoAnterior !== null && ALMACEN.getItem(CLAVE_PEDIDOS) !== textoAnterior) ALMACEN.setItem(CLAVE_PEDIDOS, textoAnterior); } catch (e2) { /* sin más opciones */ }
+    return describirFalloAlmacen(e, FIN);
+  }
+}
+
+function ejecutarComando(comando) {
+  if (!comando || typeof comando.comandoId !== "string" || !comando.comandoId.trim() || !comando.datos) {
+    return { ok: false, codigo: "COMANDO_INVALIDO", error: "El comando de confirmación no es válido. No se ha creado ningún pedido." };
+  }
+  let textoAnterior = null;
+  try {
+    textoAnterior = ALMACEN.getItem(CLAVE_PEDIDOS);
+    const guardado = leerAlmacenPedidos();
+    if (guardado.esquema !== ESQUEMA_ACTUAL) { const x = new Error("Migración pendiente."); x.codigo = "MIGRACION_PENDIENTE"; throw x; }
+    const huella = huellaDatos(comando.datos);
+
+    // 1) ¿Este comando ya se ejecutó? Mismos datos: se devuelve el resultado original. Datos distintos: se rechaza.
+    const previo = guardado.comandos[comando.comandoId];
+    if (previo) {
+      if (previo.huella !== huella) {
+        return { ok: false, codigo: "COMANDO_REUTILIZADO", error: "Este ID de comando ya se usó con datos diferentes. Se ha rechazado y no se ha creado ningún pedido." };
+      }
+      const original = guardado.pedidos.find((p) => p.numero === previo.numero);
+      if (!original) return { ok: false, codigo: "ERROR_ALMACENAMIENTO", error: "El pedido original de este comando ya no está guardado." };
+      return { ok: true, numero: original.numero, pedido: original, repetido: true };
+    }
+
+    // 2) Catálogo: el comando debe haberse preparado con la versión y los límites vigentes.
+    const catalogo = leerCatalogoGuardado();
+    if (!catalogo) { const x = new Error("Catálogo ilegible."); x.codigo = "CATALOGO_ILEGIBLE"; throw x; }
+    if (catalogoCambio(comando, catalogo)) {
+      return { ok: false, codigo: "CATALOGO_DESACTUALIZADO", error: "El catálogo cambió (versión " + comando.versionCatalogo + " → " + catalogo.precios.versionCatalogo + "). El precio anterior ya no es válido: revisa el pedido de nuevo. No se ha creado ningún pedido." };
+    }
+
+    // 2b) Precios vigentes: no se confirma con precios sin actualizar.
+    const diasPrecios = diasDesde(catalogo.precios.fechaActualizacion);
+    if (isNaN(diasPrecios) || diasPrecios > catalogo.precios.validezDias) {
+      return { ok: false, codigo: "CONFIG_VENCIDA", error: "Los precios del catálogo llevan más de " + catalogo.precios.validezDias + " días sin actualizarse. Por seguridad no se confirman pedidos hasta que el taller los actualice. No se ha creado ningún pedido ni se ha asignado número." };
+    }
+
+    // 3) Se validan todos los campos (incluidas las medidas) contra los límites ACTUALES del catálogo.
+    const errores = validar(comando.datos, catalogo.materiales);
+    if (Object.keys(errores).length > 0) {
+      return { ok: false, codigo: "DATOS_INVALIDOS", error: "Hay datos no válidos. Vuelve al formulario y corrígelos. No se ha creado ningún pedido.", errores };
+    }
+
+    // 4) Se asigna el número definitivo y se guarda todo junto.
+    const d = comando.datos;
+    const mat = MATERIALES_CONFIG.find((m) => m.id === d.material);
+    const precio = calcularPrecio(d, errores);
+    const numero = formatearNumero(numeroSiguiente(guardado));
+    const pedido = {
+      numero, estado: "confirmado", fechaConfirmacion: ahora().toISOString(), borradorId: comando.borradorId || null, comandoId: comando.comandoId,
+      cliente: d.nombre.trim(), email: d.email.trim(), materialId: d.material, material: mat.nombre,
+      ancho: Number(d.ancho), alto: Number(d.alto), cantidad: Number(d.cantidad),
+      terminacion: d.terminacion, uso: d.uso, detalle: d.detalle.trim(),
+      totalEstimado: precio.estado === "ok" ? Math.round(precio.total) : null, moneda: "UYU",
+      versionCatalogo: comando.versionCatalogo, fechaPrecios: comando.fechaPrecios, sintetico: false,
+    };
+    pedido.historial = [{ evento: "confirmado", fecha: pedido.fechaConfirmacion, numero }];
+    guardarJSON(CLAVE_PEDIDOS, {
+      esquema: ESQUEMA_ACTUAL,
+      ultimoNumero: Number(numero.replace("UV-", "")),
+      pedidos: [...guardado.pedidos, pedido],
+      ajustes: guardado.ajustes,
+      comandos: { ...guardado.comandos, [comando.comandoId]: { huella, numero, fecha: pedido.fechaConfirmacion } },
+    });
+    return { ok: true, numero, pedido, repetido: false };
+  } catch (e) {
+    // Si algo falló, se intenta dejar el almacenamiento exactamente como estaba.
+    try { if (textoAnterior !== null && ALMACEN.getItem(CLAVE_PEDIDOS) !== textoAnterior) ALMACEN.setItem(CLAVE_PEDIDOS, textoAnterior); } catch (e2) { /* sin más opciones */ }
+    return describirFalloAlmacen(e);
+  }
+}
+
+/* ---------- PIEZAS PEQUEÑAS REUTILIZABLES ---------- */
+function Titulo({ etiqueta, titulo, texto }) {
+  return (
+    <div className="max-w-2xl mb-10">
+      <p className="text-xs font-semibold tracking-widest uppercase text-accent mb-3">{etiqueta}</p>
+      <h2 className="text-3xl sm:text-4xl font-bold tracking-tight">{titulo}</h2>
+      {texto && <p className="mt-4 text-neutral-600 leading-relaxed">{texto}</p>}
+    </div>
+  );
+}
+
+function Boton({ href, children, tipo = "principal" }) {
+  const base = "inline-flex items-center justify-center rounded-full px-6 py-3 text-sm font-semibold transition-colors";
+  const estilos = tipo === "principal"
+    ? "bg-accent text-white hover:bg-accent-dark"
+    : "border border-neutral-300 text-neutral-900 hover:border-neutral-900";
+  return <a href={href} className={base + " " + estilos}>{children}</a>;
+}
+
+/* ---------- COMPONENTES DE CADA SECCIÓN ---------- */
+function Header() {
+  const [abierto, setAbierto] = useState(false);
+  return (
+    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-neutral-200" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+      <div className="mx-auto max-w-6xl px-4 h-16 flex items-center justify-between">
+        <a href="#inicio" className="text-lg font-bold tracking-tight text-accent uppercase">{NOMBRE}</a>
+        <nav className="hidden md:flex items-center gap-8 text-sm text-neutral-600">
+          {MENU.map((m) => <a key={m.destino} href={m.destino} onClick={(e) => alPulsarMenu(e, m.destino)} className="hover:text-black">{m.texto}</a>)}
+        </nav>
+        <div className="flex items-center gap-2">
+          <a href="#formulario" className="rounded-full bg-black px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-accent">Quiero cotizar</a>
+          <button onClick={() => setAbierto(!abierto)} aria-label="Abrir menú" className="md:hidden h-11 w-11 flex items-center justify-center rounded-full border border-neutral-300">
+            <span className="text-lg leading-none">{abierto ? "✕" : "☰"}</span>
+          </button>
+        </div>
+      </div>
+      {abierto && (
+        <nav className="md:hidden border-t border-neutral-200 bg-white px-4 py-3 flex flex-col">
+          {MENU.map((m) => (
+            <a key={m.destino} href={m.destino} onClick={(e) => { alPulsarMenu(e, m.destino); setAbierto(false); }} className="py-3 text-neutral-700 border-b border-neutral-100 last:border-0">{m.texto}</a>
+          ))}
+        </nav>
+      )}
+    </header>
+  );
+}
+
+function Hero() {
+  return (
+    <section id="inicio" className="bg-neutral-950 text-white">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:py-28">
+        <p className="text-xs font-semibold tracking-widest uppercase text-violet-300 mb-5">Impresión UV de cama plana</p>
+        <h1 className="text-4xl sm:text-6xl font-bold tracking-tight max-w-3xl leading-tight">Impresión directa sobre acrílico, madera, vidrio, metal y objetos</h1>
+        <p className="mt-6 max-w-xl text-neutral-300 text-base sm:text-lg leading-relaxed">
+          Imprimimos directamente sobre el material sin pegar vinilos. La tinta se seca con luz UV y queda unida a la pieza: nítida, resistente y duradera.
+        </p>
+        <div className="mt-9 flex flex-col sm:flex-row gap-3">
+          <Boton href="#formulario">Ir al formulario</Boton>
+          <a href="#materiales" className="inline-flex items-center justify-center rounded-full border border-neutral-600 px-6 py-3 text-sm font-semibold hover:border-white">Ver materiales</a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ComoFunciona() {
+  return (
+    <section id="como-funciona" className="mx-auto max-w-6xl px-4 py-16 sm:py-24">
+      <Titulo etiqueta="Cómo funciona" titulo={<>Del mensaje al pedido.<br />Listo en tres pasos:</>} />
+      <div className="grid gap-4 md:grid-cols-3">
+        {PASOS.map((p) => (
+          <div key={p.n} className="rounded-2xl border border-neutral-200 p-6">
+            <span className="text-3xl font-bold text-accent">{p.n}</span>
+            <h3 className="mt-4 text-lg font-semibold">{p.titulo}</h3>
+            <p className="mt-2 text-sm text-neutral-600 leading-relaxed">{p.texto}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Materiales() {
+  return (
+    <section id="materiales" className="bg-neutral-100">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-24">
+        <Titulo etiqueta="Materiales" titulo="¿Sobre qué podemos imprimir?" texto="Precios orientativos de demostración, por unidad. El valor final depende del diseño y la cantidad." />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {MATERIALES.map((m) => (
+            <article key={m.nombre} className="rounded-2xl bg-white border border-neutral-200 p-6 flex flex-col">
+              <h3 className="text-xl font-semibold">{m.nombre}</h3>
+              <p className="mt-2 text-sm text-neutral-600 leading-relaxed flex-1">{m.texto}</p>
+              <dl className="mt-5 pt-4 border-t border-neutral-100 text-sm space-y-1">
+                <div className="flex justify-between"><dt className="text-neutral-500">Medida máxima</dt><dd className="font-medium">{m.medida}</dd></div>
+                <div className="flex justify-between items-center"><dt className="text-neutral-500">Precio orientativo</dt><dd className="font-semibold text-accent">{m.precio}</dd></div>
+              </dl>
+              <span className="mt-4 self-start rounded-full bg-neutral-100 px-3 py-1 text-xs font-semibold tracking-widest uppercase text-neutral-600">Precio DEMO</span>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Terminaciones() {
+  return (
+    <section id="terminaciones" className="mx-auto max-w-6xl px-4 py-16 sm:py-24">
+      <Titulo etiqueta="Terminaciones" titulo="El toque final marca la diferencia" />
+      <div className="grid gap-4 md:grid-cols-3">
+        {TERMINACIONES.map((t, i) => (
+          <div key={t.nombre} className="rounded-2xl bg-black text-white p-6">
+            <span className="text-xs font-semibold text-violet-300">0{i + 1}</span>
+            <h3 className="mt-3 text-lg font-semibold">{t.nombre}</h3>
+            <p className="mt-2 text-sm text-neutral-300 leading-relaxed">{t.texto}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- GALERÍA ----------
+   Para poner una foto: escribe su dirección entre las comillas del material o terminación que corresponda.
+   Ejemplo:  "Madera": "https://mi-sitio.com/fotos/madera.jpg"
+   Mientras una casilla esté vacía (""), se muestra un hueco con el aviso «Foto próxima». */
+const IMAGENES_GALERIA = {
+  "Acrílico": "",
+  "Madera": "",
+  "Vidrio": "",
+  "Metal": "",
+  "Objetos": "",
+  "Relieve": "",
+  "Barniz brillo": "",
+  "Barniz mate": "",
+};
+
+function Galeria() {
+  const [abierta, setAbierta] = useState(false);   // empieza plegada
+  const [aperturas, setAperturas] = useState(0);   // cuenta las veces que se pulsa «Galería» en el menú
+  useEffect(() => {
+    const abrir = () => { setAbierta(true); setAperturas((n) => n + 1); };
+    window.addEventListener(EVENTO_ABRIR_GALERIA, abrir);
+    return () => window.removeEventListener(EVENTO_ABRIR_GALERIA, abrir);
+  }, []);
+  useEffect(() => {
+    if (aperturas > 0) { const el = document.getElementById("galeria"); if (el) el.scrollIntoView(); }
+  }, [aperturas]);
+  const ocultar = () => {
+    setAbierta(false);
+    requestAnimationFrame(() => { const el = document.getElementById("horarios"); if (el) el.scrollIntoView(); });
+  };
+  const items = [
+    ...MATERIALES.map((m) => ({ tipo: "Material", nombre: m.nombre })),
+    ...TERMINACIONES.map((t) => ({ tipo: "Terminación", nombre: t.nombre })),
+  ];
+  if (!abierta) return null;
+  return (
+    <section id="galeria" className="bg-neutral-100">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-24">
+        <Titulo etiqueta="Galería" titulo="Trabajos terminados" texto="Próximamente: fotos reales de trabajos del taller en cada material y terminación." />
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {items.map((it) => {
+            const src = IMAGENES_GALERIA[it.nombre];
+            return (
+              <figure key={it.tipo + it.nombre}>
+                {src ? (
+                  <img src={src} alt={it.tipo + ": " + it.nombre} loading="lazy" className="aspect-[4/3] w-full rounded-2xl border border-neutral-200 object-cover" />
+                ) : (
+                  <div className="flex aspect-[4/3] w-full items-center justify-center rounded-2xl border border-dashed border-neutral-300 bg-white px-2 text-center text-xs font-semibold text-neutral-600">Foto próxima</div>
+                )}
+                <figcaption className="mt-2 text-sm"><span className="block text-xs font-semibold tracking-widest uppercase text-neutral-600">{it.tipo}</span><span className="font-semibold text-neutral-900">{it.nombre}</span></figcaption>
+              </figure>
+            );
+          })}
+        </div>
+        <button type="button" onClick={ocultar} className="mt-8 rounded-full border border-neutral-300 bg-white px-6 py-3 text-sm font-semibold text-neutral-900 hover:border-neutral-900">Ocultar galería</button>
+      </div>
+    </section>
+  );
+}
+
+function Horarios() {
+  return (
+    <section id="horarios" className="bg-neutral-100">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:py-24 grid gap-10 md:grid-cols-2">
+        <div>
+          <Titulo etiqueta="Horarios y retiro" titulo="Retira tu pedido en el taller" texto="Te avisamos por correo electrónico cuando tu pedido esté listo. Para retirarlo, trae el número de pedido que te enviamos." />
+        </div>
+        <div className="rounded-2xl bg-white border border-neutral-200 p-6 self-start">
+          <ul className="divide-y divide-neutral-100">
+            {HORARIOS.map((h) => (
+              <li key={h.dia} className="flex justify-between py-3 text-sm"><span className="text-neutral-600">{h.dia}</span><span className="font-semibold">{h.hora}</span></li>
+            ))}
+          </ul>
+          <p className="mt-4 text-xs text-neutral-500">Dirección: Av. Ejemplo 1234, Montevideo (dato de demostración).</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Campo({ etiqueta, children }) {
+  return (
+    <label className="block text-sm font-medium text-neutral-800">
+      {etiqueta}
+      <div className="mt-1.5">{children}</div>
+    </label>
+  );
+}
+
+const ENTRADA = "w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base text-neutral-900 focus:border-accent focus:outline-none focus:ring-2 focus:ring-violet-200";
+
+/* ===================================================================
+   REGLAS DEL FORMULARIO (aquí se cambian los límites y las opciones)
+   Los máximos de ancho y alto salen de MATERIALES_CONFIG.
+   =================================================================== */
+const REGLAS = { nombreMin: 2, nombreMax: 60, cantidadMin: 1, cantidadMax: 500, detalleMax: 400 };
+const TERMINACIONES_FORM = ["Ninguna", ...TERMINACIONES.map((t) => t.nombre)];
+const USOS_FORM = ["Regalo empresarial", "Cartel o señalética", "Producto para vender", "Otro"];
+const ORDEN_CAMPOS = ["nombre", "email", "material", "ancho", "alto", "cantidad", "terminacion", "uso", "detalle"];
+const DATOS_INICIALES = { nombre: "", email: "", material: "", ancho: "", alto: "", cantidad: "", terminacion: "Ninguna", uso: "", detalle: "" };
+const ES_ENTERO = /^\d+$/;
+const ES_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/* Revisa todos los datos y devuelve los errores encontrados (uno por campo). */
+function validar(d, materiales = MATERIALES_CONFIG) {
+  const e = {};
+  const nombre = d.nombre.trim();
+  if (!nombre) e.nombre = "Escribe tu nombre o el de tu empresa.";
+  else if (nombre.length < REGLAS.nombreMin) e.nombre = "Debe tener al menos " + REGLAS.nombreMin + " caracteres.";
+  else if (nombre.length > REGLAS.nombreMax) e.nombre = "Debe tener como máximo " + REGLAS.nombreMax + " caracteres.";
+
+  const email = d.email.trim();
+  if (!email) e.email = "Escribe tu correo electrónico.";
+  else if (!ES_EMAIL.test(email)) e.email = "El correo no tiene un formato válido (ejemplo: nombre@empresa.com).";
+
+  const mat = materiales.find((m) => m.id === d.material);
+  if (!d.material) e.material = "Elige un material.";
+  else if (!mat) e.material = "Elige uno de los materiales disponibles.";
+
+  [["ancho", "anchoMax"], ["alto", "altoMax"]].forEach(([campo, clave]) => {
+    const v = d[campo].trim();
+    if (!v) e[campo] = "Escribe la medida en centímetros.";
+    else if (!ES_ENTERO.test(v)) e[campo] = "Escribe un número entero, sin decimales, signos ni letras.";
+    else if (Number(v) < 1) e[campo] = "Debe ser de al menos 1 cm.";
+    else if (mat && Number(v) > mat[clave]) e[campo] = "Supera el máximo de " + mat.nombre + " (" + mat[clave] + " cm).";
+  });
+
+  const cant = d.cantidad.trim();
+  if (!cant) e.cantidad = "Escribe la cantidad.";
+  else if (!ES_ENTERO.test(cant)) e.cantidad = "Escribe un número entero, sin decimales, signos ni letras.";
+  else if (Number(cant) < REGLAS.cantidadMin) e.cantidad = "Debe ser de al menos " + REGLAS.cantidadMin + ".";
+  else if (Number(cant) > REGLAS.cantidadMax) e.cantidad = "El máximo es " + REGLAS.cantidadMax + " unidades por pedido.";
+
+  if (!TERMINACIONES_FORM.includes(d.terminacion)) e.terminacion = "Elige una terminación.";
+  if (!d.uso) e.uso = "Elige para qué es.";
+  else if (!USOS_FORM.includes(d.uso)) e.uso = "Elige uno de los usos disponibles.";
+  if (d.detalle.length > REGLAS.detalleMax) e.detalle = "Máximo " + REGLAS.detalleMax + " caracteres (llevas " + d.detalle.length + ").";
+  return e;
+}
+
+function Mensaje({ error, ayuda }) {
+  if (error) return <p role="alert" className="mt-1.5 text-sm text-red-600">{error}</p>;
+  if (ayuda) return <p className="mt-1.5 text-xs text-neutral-500">{ayuda}</p>;
+  return null;
+}
+
+/* Calcula el precio estimado a partir de lo que hay en el formulario. */
+function calcularPrecio(d, errores) {
+  // 1) Si material, medidas, cantidad o terminación no son válidos, no hay precio.
+  if (["material", "ancho", "alto", "cantidad", "terminacion"].some((c) => errores[c])) return { estado: "incompleto" };
+  // 2) Si la configuración de precios está vencida o incompleta, el precio no se da por válido.
+  const dias = Math.floor((ahora().getTime() - new Date(PRECIOS_CONFIG.fechaActualizacion + "T00:00:00").getTime()) / 86400000);
+  if (isNaN(dias) || dias > PRECIOS_CONFIG.validezDias) return { estado: "desactualizado" };
+  // 3) La fórmula aprobada.
+  const mat = MATERIALES_CONFIG.find((m) => m.id === d.material);
+  const relativo = (Number(d.ancho) * Number(d.alto)) / (mat.anchoMax * mat.altoMax);
+  const porPieza = mat.precio * (1 + relativo) + (PRECIOS_CONFIG.recargoTerminacion[d.terminacion] || 0);
+  const cantidad = Number(d.cantidad);
+  const subtotal = porPieza * cantidad;
+  const tramo = PRECIOS_CONFIG.descuentos.find((t) => cantidad >= t.desde);
+  const descuento = tramo ? tramo.porcentaje : 0;
+  const total = subtotal * (1 - descuento / 100);
+  if (!isFinite(total)) return { estado: "desactualizado" };
+  return { estado: "ok", porPieza, descuento, total };
+}
+
+const dinero = (n) => "$U " + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+function PrecioEstimado({ precio }) {
+  if (precio.estado === "incompleto") {
+    return (
+      <div className="rounded-2xl border border-dashed border-neutral-300 bg-neutral-50 p-5 text-sm text-neutral-600">
+        <p className="font-semibold text-neutral-900">Precio estimado</p>
+        <p className="mt-1">Completa material, medidas, cantidad y terminación válidos para ver el precio estimado.</p>
+      </div>
+    );
+  }
+  if (precio.estado === "catalogo_cambiado") {
+    return (
+      <div role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900">
+        <p className="font-semibold">Precio invalidado</p>
+        <p className="mt-1">El catálogo cambió desde que preparaste este borrador. Revisa tu pedido de nuevo para ver el precio estimado actual.</p>
+      </div>
+    );
+  }
+  if (precio.estado === "desactualizado") {
+    return (
+      <div role="alert" className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900">
+        <p className="font-semibold">Precios pendientes de actualizar</p>
+        <p className="mt-1">No podemos mostrar un precio estimado en este momento. Consulta con el taller para recibir el valor actual. Mientras tanto, no se pueden confirmar pedidos.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-2xl border border-neutral-900 bg-neutral-950 p-5 text-white">
+      <p className="text-xs font-semibold tracking-widest uppercase text-violet-300">Precio estimado · DEMO</p>
+      <p className="mt-2 text-3xl font-bold">{dinero(precio.total)}</p>
+      <p className="mt-2 text-sm text-neutral-300">Por pieza: {dinero(precio.porPieza)} · Descuento por cantidad: {precio.descuento} %</p>
+      <p className="mt-3 text-xs text-neutral-400">Estimado de demostración con precios ficticios. No es una oferta ni un precio confirmado.</p>
+    </div>
+  );
+}
+
+/* Ayudas para la revisión. El ID temporal es solo un código al azar: no usa ninguna numeración definitiva. */
+const crearIdTemporal = () => "BORR-" + Math.random().toString(36).slice(2, 8).toUpperCase();
+const irAlFormulario = () => requestAnimationFrame(() => { const el = document.getElementById("formulario"); if (el) el.scrollIntoView(); });
+const OPCIONES_FECHA = { day: "numeric", month: "long", year: "numeric" };
+
+/* ---------- IMAGEN QUE EL CLIENTE QUIERE IMPRIMIR (solo interfaz) ----------
+   Por ahora la imagen NO se guarda ni se envía: solo se muestra en la pantalla del cliente.
+   No forma parte de los datos del pedido, así que no afecta al motor, al almacenamiento ni a las copias de seguridad.
+   Cuando se decida cómo llegan los pedidos al taller, aquí se conectará el envío del archivo. */
+const IMAGEN_MAX_MB = 10;
+const IMAGEN_TIPOS = { "image/png": "PNG", "image/jpeg": "JPG", "image/webp": "WebP", "image/svg+xml": "SVG" };
+const IMAGEN_EXTENSIONES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", svg: "image/svg+xml" };
+const tamanoLegible = (bytes) => (bytes >= 1048576 ? (bytes / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB");
+// Si el navegador informa del tipo, se usa ese; solo si no informa de ninguno se mira la extensión del nombre.
+const tipoDeImagen = (a) => (a.type ? (IMAGEN_TIPOS[a.type] ? a.type : "") : (IMAGEN_EXTENSIONES[String(a.name || "").split(".").pop().toLowerCase()] || ""));
+// Devuelve null si la imagen es válida, o el motivo en palabras sencillas.
+function validarImagen(archivo) {
+  if (!archivo || typeof archivo.size !== "number") return "No se pudo leer el archivo.";
+  if (!tipoDeImagen(archivo)) return "Solo se aceptan imágenes PNG, JPG, WebP o SVG.";
+  if (archivo.size === 0) return "El archivo está vacío.";
+  if (archivo.size > IMAGEN_MAX_MB * 1024 * 1024) return "La imagen pesa " + (Math.ceil(archivo.size / 104857.6) / 10).toFixed(1).replace(".", ",") + " MB y el máximo es " + IMAGEN_MAX_MB + " MB.";   // se redondea hacia arriba para no decir «10,0 MB» de algo que supera 10 MB
+  return null;
+}
+
+function ImagenAdjunta({ imagen, onCambiar }) {
+  const [error, setError] = useState(null);
+  const elegir = (ev) => {
+    const archivo = ev.target.files && ev.target.files[0];
+    ev.target.value = "";   // así se puede volver a elegir el mismo archivo
+    if (!archivo) return;
+    const problema = validarImagen(archivo);
+    if (problema) { setError(problema); return; }   // si no vale, se conserva la imagen anterior (si la había)
+    setError(null);
+    onCambiar({ nombre: archivo.name, tipo: archivo.type, tamano: archivo.size, url: URL.createObjectURL(archivo) });
+  };
+  return (
+    <div>
+      <Campo etiqueta="Imagen que quieres imprimir (opcional)">
+        <input type="file" id="campo-imagen" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={elegir} className="block w-full text-sm text-neutral-700 file:mr-3 file:rounded-full file:border-0 file:bg-neutral-900 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-accent" />
+      </Campo>
+      <Mensaje error={error} ayuda={"PNG, JPG, WebP o SVG · máximo " + IMAGEN_MAX_MB + " MB"} />
+      <p className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">Por ahora la imagen solo se muestra en tu pantalla: todavía no se guarda ni se envía al taller.</p>
+      {imagen && (
+        <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
+          <img src={imagen.url} alt={"Vista previa de " + imagen.nombre} className="max-h-40 max-w-full self-start rounded-xl border border-neutral-200 bg-neutral-50 object-contain" />
+          <div className="text-sm">
+            <p className="break-all font-semibold text-neutral-900">{imagen.nombre}</p>
+            <p className="text-neutral-600">{tamanoLegible(imagen.tamano)}</p>
+            <button type="button" onClick={() => { setError(null); onCambiar(null); }} className="mt-2 rounded-full border border-neutral-300 px-4 py-2 text-xs font-semibold text-neutral-900 hover:border-neutral-900">Quitar imagen</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ResumenPedido({ datos, borrador, precio, catalogo, imagen, onVolver, onConfirmar, errorGuardado }) {
+  const mat = MATERIALES_CONFIG.find((m) => m.id === datos.material);
+  const filas = [
+    ["Nombre o empresa", datos.nombre.trim()],
+    ["Correo electrónico", datos.email.trim()],
+    ["Material", mat ? mat.nombre : ""],
+    ["Ancho", datos.ancho.trim() + " cm"],
+    ["Alto", datos.alto.trim() + " cm"],
+    ["Cantidad", datos.cantidad.trim() + " unidades"],
+    ["Terminación", datos.terminacion],
+    ["Uso", datos.uso],
+    ["Detalle", datos.detalle.trim() || "Sin detalle"],
+  ];
+  const fechaBorrador = borrador.fecha.toLocaleDateString("es-UY", OPCIONES_FECHA) + ", " + borrador.fecha.toLocaleTimeString("es-UY", { hour: "2-digit", minute: "2-digit" });
+  const fechaPrecios = new Date(borrador.fechaPrecios + "T00:00:00").toLocaleDateString("es-UY", OPCIONES_FECHA);
+  const meta = [["ID temporal", borrador.id], ["ID de comando", borrador.comandoId], ["Fecha del borrador", fechaBorrador], ["Medidas y límites del borrador", borrador.medidas.ancho + " × " + borrador.medidas.alto + " cm (máx. " + borrador.medidas.anchoMax + " × " + borrador.medidas.altoMax + " cm)"], ["Versión de catálogo", borrador.versionCatalogo], ["Precios actualizados el", fechaPrecios]];
+  return (
+    <section id="formulario" className="mx-auto max-w-3xl px-4 py-16 sm:py-24">
+      <Titulo etiqueta="Revisión del pedido" titulo="Revisa tu pedido" texto="Comprueba que todo esté bien. Si algo no es correcto, vuelve al formulario: tus datos se conservan." />
+      <div className="rounded-2xl border border-neutral-200 p-5 sm:p-6">
+        <span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-[10px] font-semibold tracking-widest uppercase text-amber-900">Borrador · No confirmado</span>
+        <dl className="mt-4 divide-y divide-neutral-100 text-sm">
+          {filas.map(([k, v]) => (
+            <div key={k} className="flex flex-col sm:flex-row sm:justify-between gap-1 py-3">
+              <dt className="text-neutral-500">{k}</dt>
+              <dd className="font-medium sm:text-right whitespace-pre-wrap break-words sm:max-w-[65%]">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      {catalogo && catalogo.cambiado && (
+        <div role="alert" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-semibold">El catálogo cambió: revisa tu pedido de nuevo</p>
+          <p className="mt-1">Tu borrador usó la versión {borrador.versionCatalogo} y ahora está vigente la {catalogo.versionActual}. El precio anterior quedó invalidado y este pedido no se puede confirmar.</p>
+          {catalogo.errMedidas.map((m, i) => <p key={i} className="mt-1">Con los límites actuales: {m}</p>)}
+        </div>
+      )}
+      <div className="mt-4"><PrecioEstimado precio={precio} /></div>
+      <dl className="mt-4 rounded-2xl bg-neutral-100 p-5 text-xs grid gap-2 sm:grid-cols-2">
+        {meta.map(([k, v]) => (
+          <div key={k}><dt className="text-neutral-500">{k}</dt><dd className="font-semibold text-neutral-900 break-words">{v}</dd></div>
+        ))}
+      </dl>
+      <div className="mt-4 rounded-2xl border border-neutral-200 p-4 text-sm">
+        <p className="font-semibold text-neutral-900">Imagen para imprimir</p>
+        {imagen ? (
+          <>
+            <img src={imagen.url} alt={"Vista previa de " + imagen.nombre} className="mt-3 max-h-48 max-w-full rounded-xl border border-neutral-200 bg-neutral-50 object-contain" />
+            <p className="mt-2 break-all text-neutral-700">{imagen.nombre} · {tamanoLegible(imagen.tamano)}</p>
+            <p className="mt-1 text-xs text-amber-900">Solo se muestra en esta pantalla: no se guarda con el pedido ni se envía al taller todavía.</p>
+          </>
+        ) : <p className="mt-1 text-neutral-600">No has elegido ninguna imagen (es opcional).</p>}
+      </div>
+      <p className="mt-4 text-sm text-neutral-600">Este borrador todavía no es un pedido: no tiene número definitivo. El número se asigna solo al confirmar, y el pedido se guarda en este navegador (todavía no se envía al taller).</p>
+      {errorGuardado && <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{errorGuardado}</p>}
+      <div className="mt-5 flex flex-col sm:flex-row gap-3">
+        <button type="button" onClick={onConfirmar} disabled={!!(catalogo && catalogo.cambiado) || precio.estado === "desactualizado"} className="w-full sm:w-auto rounded-full bg-accent px-8 py-3 text-sm font-semibold text-white hover:bg-accent-dark disabled:opacity-40 disabled:cursor-not-allowed">Confirmar pedido</button>
+        <button type="button" onClick={onVolver} className="w-full sm:w-auto rounded-full border border-neutral-300 px-8 py-3 text-sm font-semibold text-neutral-900 hover:border-neutral-900">{catalogo && catalogo.cambiado ? "Revisar de nuevo" : "Volver al formulario"}</button>
+      </div>
+    </section>
+  );
+}
+
+function PedidoConfirmado({ confirmacion, onNuevo }) {
+  const { resultado, comando, aviso } = confirmacion;
+  const pedido = resultado.pedido;
+  const fecha = new Date(pedido.fechaConfirmacion).toLocaleDateString("es-UY", OPCIONES_FECHA);
+  return (
+    <section id="formulario" className="mx-auto max-w-3xl px-4 py-16 sm:py-24">
+      <Titulo etiqueta="Pedido confirmado" titulo="Tu pedido quedó registrado" texto="Lo guardamos en este navegador como demostración. Todavía no se envía al taller: el envío se implementará más adelante." />
+      <div className="rounded-2xl border border-neutral-900 bg-neutral-950 p-6 text-white">
+        <p className="text-xs font-semibold tracking-widest uppercase text-violet-300">Número de pedido</p>
+        <p className="mt-2 text-4xl font-bold">{pedido.numero}</p>
+        <p className="mt-3 text-sm text-neutral-300">{pedido.cantidad} × {pedido.material} de {pedido.ancho} × {pedido.alto} cm · {pedido.terminacion}</p>
+        <p className="mt-1 text-sm text-neutral-300">Confirmado el {fecha}{pedido.totalEstimado !== null ? " · Estimado DEMO: " + dinero(pedido.totalEstimado) : ""}</p>
+      </div>
+      {aviso && <p className="mt-4 rounded-xl bg-neutral-100 px-4 py-3 text-sm text-neutral-800">{aviso}</p>}
+      {confirmacion.imagenNombre && <p className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">La imagen «{confirmacion.imagenNombre}» no se ha guardado con el pedido: por ahora solo se mostró en tu pantalla.</p>}
+      <button type="button" onClick={onNuevo} className="mt-5 w-full sm:w-auto rounded-full border border-neutral-300 px-8 py-3 text-sm font-semibold text-neutral-900 hover:border-neutral-900">Hacer otro pedido</button>
+    </section>
+  );
+}
+
+function Formulario() {
+  const [datos, setDatos] = useState(DATOS_INICIALES);   // lo que el usuario ha escrito
+  const [tocados, setTocados] = useState({});             // campos que ya visitó
+  const [intento, setIntento] = useState(false);          // si ya pulsó «Enviar»
+  const [confirmado, setConfirmado] = useState(null);
+  const [errorGuardado, setErrorGuardado] = useState(null);
+  const [imagen, setImagen] = useState(null);             // imagen elegida (solo en pantalla; no forma parte del pedido)
+  const cambiarImagen = (nueva) => { if (imagen && imagen.url) URL.revokeObjectURL(imagen.url); setImagen(nueva); };
+  const [, forzar] = useState(0);
+  // Si el catálogo guardado cambia (otra pestaña, o al volver a esta), se recarga y se vuelve a dibujar.
+  useEffect(() => {
+    const alCambiar = () => { refrescarCatalogo(); forzar((n) => n + 1); };
+    window.addEventListener("storage", alCambiar);
+    window.addEventListener("focus", alCambiar);
+    window.addEventListener(EVENTO_ACTUALIZADO, alCambiar);
+    return () => { window.removeEventListener("storage", alCambiar); window.removeEventListener("focus", alCambiar); window.removeEventListener(EVENTO_ACTUALIZADO, alCambiar); };
+  }, []);
+  const [borrador, setBorrador] = useState(null);          // borrador del pedido: si existe, se muestra el resumen
+  const errores = validar(datos);
+  const mat = MATERIALES_CONFIG.find((m) => m.id === datos.material);
+  const hayErrores = Object.keys(errores).length > 0;
+
+  const mostrar = (campo) => (tocados[campo] || intento ? errores[campo] : undefined);
+  const clase = (campo) => (mostrar(campo) ? ENTRADA.replace("border-neutral-300", "border-red-500") : ENTRADA);
+  const props = (campo) => ({
+    id: "campo-" + campo,
+    value: datos[campo],
+    onChange: (ev) => { const valor = ev.target.value; setDatos((d) => ({ ...d, [campo]: valor })); },
+    onBlur: () => setTocados((t) => ({ ...t, [campo]: true })),
+    className: clase(campo),
+    "aria-invalid": mostrar(campo) ? "true" : "false",
+  });
+
+  // Al cambiar el material, se revisan de inmediato las medidas ya escritas (sin borrarlas).
+  const cambiarMaterial = (ev) => {
+    const valor = ev.target.value;
+    setDatos((d) => ({ ...d, material: valor }));
+    setTocados((t) => ({ ...t, material: true, ancho: t.ancho || datos.ancho !== "", alto: t.alto || datos.alto !== "" }));
+  };
+
+  const enviar = (ev) => {
+    ev.preventDefault();
+    setIntento(true);
+    const primero = ORDEN_CAMPOS.find((c) => errores[c]);
+    if (primero) {
+      const el = document.getElementById("campo-" + primero);
+      if (el) el.focus();
+      return;
+    }
+    // Datos válidos: se crea un borrador (no es un pedido confirmado) y se muestra el resumen.
+    setBorrador({ id: crearIdTemporal(), comandoId: crearIdComando(), fecha: ahora(), versionCatalogo: PRECIOS_CONFIG.versionCatalogo, fechaPrecios: PRECIOS_CONFIG.fechaActualizacion, medidas: { materialId: datos.material, ancho: Number(datos.ancho), alto: Number(datos.alto), anchoMax: mat.anchoMax, altoMax: mat.altoMax } });
+    irAlFormulario();
+  };
+
+  // Volver al formulario: los datos siguen guardados en "datos", así que no se pierde nada.
+  const volver = () => { refrescarCatalogo(); setBorrador(null); setErrorGuardado(null); irAlFormulario(); };
+
+  // Confirmar: si se guarda bien, se muestra el número definitivo; si falla, se queda en el resumen con el error.
+  const armarComando = () => ({ comandoId: borrador.comandoId, datos: { ...datos }, borradorId: borrador.id, versionCatalogo: borrador.versionCatalogo, fechaPrecios: borrador.fechaPrecios, medidas: borrador.medidas });
+  const terminar = (resultado, comando, aviso) => {
+    if (resultado.ok) { setConfirmado({ resultado, comando, aviso, imagenNombre: imagen ? imagen.nombre : null }); setErrorGuardado(null); window.dispatchEvent(new Event(EVENTO_ACTUALIZADO)); irAlFormulario(); }
+    else setErrorGuardado(resultado.error);
+  };
+  const confirmar = () => { const comando = armarComando(); terminar(ejecutarComando(comando), comando, null); };
+
+  const nuevoPedido = () => {
+    setDatos(DATOS_INICIALES); setTocados({}); setIntento(false);
+    setBorrador(null); setConfirmado(null); setErrorGuardado(null); cambiarImagen(null);
+    irAlFormulario();
+  };
+
+  const diag = diagnosticarAlmacenamiento();
+  if (confirmado) return <PedidoConfirmado confirmacion={confirmado} onNuevo={nuevoPedido} />;
+  if (borrador) {
+    const catalogo = comprobarCatalogo(borrador, datos);
+    const precio = catalogo && catalogo.cambiado ? { estado: "catalogo_cambiado" } : calcularPrecio(datos, errores);
+    return <ResumenPedido datos={datos} borrador={borrador} precio={precio} catalogo={catalogo} imagen={imagen} onVolver={volver} onConfirmar={confirmar} errorGuardado={errorGuardado} />;
+  }
+
+  return (
+    <section id="formulario" className="mx-auto max-w-3xl px-4 py-16 sm:py-24">
+      <Titulo etiqueta="Cotiza tu pedido" titulo="Cuéntanos qué necesitas" texto="Completa los datos y te respondemos con una propuesta. Por ahora el formulario es de demostración: todavía no envía pedidos." />
+      {diag && <p role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{diag.mensaje}</p>}
+      <form noValidate onSubmit={enviar} className="grid gap-5 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <Campo etiqueta="Nombre o empresa"><input type="text" autoComplete="name" placeholder="Ej.: Bodega Los Olivos" {...props("nombre")} /></Campo>
+          <Mensaje error={mostrar("nombre")} />
+        </div>
+        <div className="sm:col-span-2">
+          <Campo etiqueta="Correo electrónico"><input type="email" autoComplete="email" placeholder="nombre@empresa.com" {...props("email")} /></Campo>
+          <Mensaje error={mostrar("email")} />
+        </div>
+        <div>
+          <Campo etiqueta="Material">
+            <select {...props("material")} onChange={cambiarMaterial}>
+              <option value="" disabled>Elige un material</option>
+              {MATERIALES_CONFIG.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+            </select>
+          </Campo>
+          <Mensaje error={mostrar("material")} />
+        </div>
+        <div>
+          <Campo etiqueta="Terminación">
+            <select {...props("terminacion")}>
+              {TERMINACIONES_FORM.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </Campo>
+          <Mensaje error={mostrar("terminacion")} />
+        </div>
+        <div>
+          <Campo etiqueta="Ancho (cm)"><input type="text" inputMode="numeric" placeholder="20" {...props("ancho")} /></Campo>
+          <Mensaje error={mostrar("ancho")} ayuda={mat ? "Máximo: " + mat.anchoMax + " cm" : "Elige un material para ver el máximo"} />
+        </div>
+        <div>
+          <Campo etiqueta="Alto (cm)"><input type="text" inputMode="numeric" placeholder="30" {...props("alto")} /></Campo>
+          <Mensaje error={mostrar("alto")} ayuda={mat ? "Máximo: " + mat.altoMax + " cm" : "Elige un material para ver el máximo"} />
+        </div>
+        <div>
+          <Campo etiqueta="Cantidad"><input type="text" inputMode="numeric" placeholder="40" {...props("cantidad")} /></Campo>
+          <Mensaje error={mostrar("cantidad")} ayuda={"Entre " + REGLAS.cantidadMin + " y " + REGLAS.cantidadMax + " unidades"} />
+        </div>
+        <div>
+          <Campo etiqueta="Uso">
+            <select {...props("uso")}>
+              <option value="" disabled>¿Para qué es?</option>
+              {USOS_FORM.map((u) => <option key={u}>{u}</option>)}
+            </select>
+          </Campo>
+          <Mensaje error={mostrar("uso")} />
+        </div>
+        <div className="sm:col-span-2">
+          <Campo etiqueta="Detalle (opcional)"><textarea rows="4" placeholder="Cuéntanos colores, fecha de entrega u otra información útil." {...props("detalle")} /></Campo>
+          <Mensaje error={mostrar("detalle")} ayuda={datos.detalle.length + " / " + REGLAS.detalleMax + " caracteres"} />
+        </div>
+        <div className="sm:col-span-2"><ImagenAdjunta imagen={imagen} onCambiar={cambiarImagen} /></div>
+        <div className="sm:col-span-2"><PrecioEstimado precio={calcularPrecio(datos, errores)} /></div>
+        <div className="sm:col-span-2">
+          {intento && hayErrores && <p role="alert" className="mb-3 text-sm font-medium text-red-600">Revisa los campos marcados en rojo antes de continuar.</p>}
+          <button type="submit" className="w-full sm:w-auto rounded-full bg-accent px-8 py-3 text-sm font-semibold text-white hover:bg-accent-dark">Revisar pedido</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function PanelMigracion() {
+  const [, forzar] = useState(0);
+  const [pruebas, setPruebas] = useState(null);
+  const btn = "rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-neutral-900 hover:border-neutral-900";
+  const reintentar = () => { reintentarMigracion(); window.dispatchEvent(new Event(EVENTO_ACTUALIZADO)); forzar((n) => n + 1); };
+  const nombres = { "2": "versión 2 (actual)", "1": "versión 1 (antigua, pendiente de migrar)", "sin datos": "sin datos", "desconocido": "no reconocido", "ilegible": "no se puede leer" };
+  const formato = nombres[detectarEsquema()];
+  const est = ESTADO_MIGRACION;
+  const textoEstado = est.estado === "migrado" ? "migrado al abrir la página (" + est.pedidos + " pedidos)" : est.estado === "al_dia" ? "no hacía falta migrar" : "falló → " + est.error;
+  const historial = leerHistorialMigraciones().slice(-5).reverse();
+  return (
+    <div>
+      <p className="font-semibold text-neutral-900">Migración del almacenamiento (versión 1 → 2)</p>
+      <p className="mt-1">Formato de los pedidos guardados: {formato}.</p>
+      <p className="mt-1">Al abrir la página: {textoEstado}.</p>
+      {est.errores && est.errores.slice(0, 5).map((m, i) => <p key={i} className="mt-1 text-red-700">· {m}</p>)}
+      <div className="mt-3 flex flex-col sm:flex-row gap-2">
+        <button type="button" onClick={reintentar} className={btn}>Reintentar migración</button>
+        <button type="button" onClick={() => setPruebas(ejecutarPruebasMigracion())} className={btn}>Ejecutar pruebas de migración</button>
+      </div>
+      {pruebas && (
+        <ul className="mt-3 space-y-1">
+          {pruebas.map((p) => <li key={p.nombre} className={p.ok ? "text-green-800" : "text-red-700"}>{p.ok ? "✔" : "✘"} {p.nombre}: {p.detalle}</li>)}
+        </ul>
+      )}
+      <p className="mt-3 text-xs font-semibold text-neutral-900">Historial de migraciones</p>
+      {historial.length === 0 ? <p className="mt-1 text-xs text-neutral-500">Todavía no hay migraciones registradas.</p> : (
+        <ul className="mt-1 space-y-1 text-xs">
+          {historial.map((h, i) => <li key={i}>{new Date(h.fecha).toLocaleString("es-UY")} · versión {h.de} → {h.a} · {h.resultado === "migrado" ? "migrado, " + h.pedidos + " pedidos conservados" : "error: " + h.error}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* =====================================================================
+   SUITE DE PRUEBAS AUTOMÁTICAS DEL MOTOR DE DOMINIO
+   Herramienta: un pequeño ejecutor propio (sin instalar nada), pensado para este proyecto de un solo archivo.
+   - Fixture aislada: cada prueba usa un almacenamiento FALSO en memoria (no el localStorage real),
+     un catálogo de prueba y un reloj fijo. Al terminar cada prueba, todo vuelve a como estaba.
+   - Reloj fijo: 1 de diciembre de 2026, 12:00 UTC. Así las fechas y los resultados son siempre los mismos.
+   - Una prueba PASA si no lanza ningún error. FALLA si una afirmación no se cumple o si el código lanza un error inesperado.
+   - Las pruebas no usan números al azar: pasan sus propios IDs de comando, así que se pueden repetir con el mismo resultado.
+   ===================================================================== */
+const RELOJ_FIJO = "2026-12-01T12:00:00.000Z";
+const FIXTURE_CATALOGO = {
+  materiales: [
+    { id: "acrilico", nombre: "Acrílico", descripcion: "Material de prueba.", anchoMax: 60, altoMax: 90, precio: 450 },
+    { id: "madera", nombre: "Madera", descripcion: "Material de prueba.", anchoMax: 60, altoMax: 90, precio: 380 },
+    { id: "vidrio", nombre: "Vidrio", descripcion: "Material de prueba.", anchoMax: 50, altoMax: 70, precio: 520 },
+    { id: "metal", nombre: "Metal", descripcion: "Material de prueba.", anchoMax: 60, altoMax: 90, precio: 600 },
+    { id: "objetos", nombre: "Objetos", descripcion: "Material de prueba.", anchoMax: 30, altoMax: 40, precio: 250 },
+  ],
+  acabados: [
+    { nombre: "Relieve", texto: "Acabado de prueba." },
+    { nombre: "Barniz brillo", texto: "Acabado de prueba." },
+    { nombre: "Barniz mate", texto: "Acabado de prueba." },
+  ],
+  precios: {
+    versionCatalogo: "TEST-2026.12", fechaActualizacion: "2026-12-01", validezDias: 30,
+    recargoTerminacion: { "Ninguna": 0, "Relieve": 120, "Barniz brillo": 60, "Barniz mate": 60 },
+    descuentos: [{ desde: 200, porcentaje: 15 }, { desde: 50, porcentaje: 10 }, { desde: 10, porcentaje: 5 }],
+  },
+};
+
+const afirmar = {
+  ok(condicion, mensaje) { if (!condicion) throw new Error(mensaje || "Se esperaba que fuera verdadero."); },
+  igual(real, esperado, mensaje) {
+    if (real !== esperado) throw new Error((mensaje ? mensaje + ": " : "") + "esperado " + JSON.stringify(esperado) + " pero fue " + JSON.stringify(real));
+  },
+  profundo(real, esperado, mensaje) {
+    const a = JSON.stringify(real), b = JSON.stringify(esperado);
+    if (a !== b) throw new Error((mensaje ? mensaje + ": " : "") + "esperado " + String(b).slice(0, 140) + " pero fue " + String(a).slice(0, 140));
+  },
+};
+
+// Adaptador de almacenamiento FALSO: guarda en memoria y puede fallar a propósito (como lo haría un navegador real).
+function crearAdaptadorFalso() {
+  const datos = new Map();
+  const estado = { escrituras: 0, fallarEscritura: false, fallarLectura: false, fallarEnEscrituraNumero: null, truncarProximaEscritura: false };
+  const adaptador = {
+    getItem: (k) => {
+      if (estado.fallarLectura) throw new Error("El almacenamiento no está disponible");
+      return datos.has(k) ? datos.get(k) : null;
+    },
+    setItem: (k, v) => {
+      estado.escrituras += 1;
+      if (estado.fallarEscritura || estado.fallarEnEscrituraNumero === estado.escrituras) {
+        const e = new Error("QuotaExceededError"); e.name = "QuotaExceededError"; throw e;
+      }
+      if (estado.truncarProximaEscritura) { estado.truncarProximaEscritura = false; datos.set(k, String(v).slice(0, 12)); return; }
+      datos.set(k, String(v));
+    },
+    removeItem: (k) => { datos.delete(k); },
+  };
+  return { adaptador, estado, datos };
+}
+
+// Prepara una fixture aislada, ejecuta el cuerpo de la prueba y SIEMPRE lo restaura todo al terminar.
+function conFixture(cuerpo) {
+  const previo = {
+    almacen: ALMACEN, reloj: RELOJ, fallo: FALLO_SIMULADO,
+    materiales: JSON.parse(JSON.stringify(MATERIALES_CONFIG)), acabados: JSON.parse(JSON.stringify(TERMINACIONES)), precios: JSON.parse(JSON.stringify(PRECIOS_CONFIG)),
+  };
+  const fx = crearAdaptadorFalso();
+  let ms = Date.parse(RELOJ_FIJO);
+  fx.avanzarDias = (d) => { ms += d * 86400000; };
+  try {
+    ALMACEN = fx.adaptador;
+    RELOJ = () => new Date(ms);
+    ponerFalloSimulado("ninguno");
+    const c = JSON.parse(JSON.stringify(FIXTURE_CATALOGO));
+    MATERIALES_CONFIG.splice(0, MATERIALES_CONFIG.length, ...c.materiales);
+    TERMINACIONES.splice(0, TERMINACIONES.length, ...c.acabados);
+    Object.assign(PRECIOS_CONFIG, c.precios);
+    prepararMateriales();
+    const inicio = iniciarAlmacenamiento();   // simula la primera visita en el almacén falso
+    if (!inicio.ok) throw new Error("La fixture no pudo prepararse: " + inicio.mensaje);
+    fx.estado.escrituras = 0;
+    cuerpo(fx);
+  } finally {
+    ALMACEN = previo.almacen; RELOJ = previo.reloj; ponerFalloSimulado(previo.fallo);
+    MATERIALES_CONFIG.splice(0, MATERIALES_CONFIG.length, ...previo.materiales);
+    TERMINACIONES.splice(0, TERMINACIONES.length, ...previo.acabados);
+    Object.assign(PRECIOS_CONFIG, previo.precios);
+    prepararMateriales();
+  }
+}
+
+function definirPruebasMotor() {
+  const pruebas = [];
+  const prueba = (suite, nombre, cuerpo) => pruebas.push({ suite, nombre, cuerpo });
+  const datosOk = (extra) => ({ nombre: "Bodega de Prueba", email: "prueba@ejemplo.com", material: "madera", ancho: "20", alto: "30", cantidad: "40", terminacion: "Barniz mate", uso: "Regalo empresarial", detalle: "", ...extra });
+  const comando = (id, extra) => {
+    const datos = datosOk(extra);
+    const m = MATERIALES_CONFIG.find((x) => x.id === datos.material);
+    return {
+      comandoId: id, datos, borradorId: "BORR-" + id, versionCatalogo: PRECIOS_CONFIG.versionCatalogo, fechaPrecios: PRECIOS_CONFIG.fechaActualizacion,
+      medidas: { materialId: datos.material, ancho: Number(datos.ancho), alto: Number(datos.alto), anchoMax: m.anchoMax, altoMax: m.altoMax },
+    };
+  };
+  const crudoPedidos = () => ALMACEN.getItem(CLAVE_PEDIDOS);
+  const crudoConfig = () => ALMACEN.getItem(CLAVE_CONFIG);
+  const numeros = () => leerAlmacenPedidos().pedidos.map((x) => x.numero);
+
+  /* ---------------- Fixture y reloj ---------------- */
+  prueba("Fixture y reloj", "La fixture parte de la primera visita: 5 materiales, 3 acabados y 2 pedidos de ejemplo", () => {
+    afirmar.igual(MATERIALES_CONFIG.length, 5);
+    afirmar.igual(TERMINACIONES.length, 3);
+    const g = leerAlmacenPedidos();
+    afirmar.profundo(g.pedidos.map((x) => x.numero), ["UV-001", "UV-002"]);
+    afirmar.igual(g.ultimoNumero, 2);
+    afirmar.igual(g.esquema, 2);
+    afirmar.ok(g.pedidos.every((x) => Array.isArray(x.historial)), "cada pedido de ejemplo debe tener historial");
+  });
+  prueba("Fixture y reloj", "El almacenamiento de la fixture es un adaptador falso, no el localStorage real", () => {
+    afirmar.ok(ALMACEN !== ALMACEN_REAL, "se esperaba el adaptador falso");
+    afirmar.ok(ejecutarComando(comando("CMD-A1")).ok);
+    afirmar.ok(crudoPedidos().includes("UV-003"), "el pedido debe estar en el almacén falso");
+  });
+  prueba("Fixture y reloj", "El reloj fijo hace que las fechas sean siempre las mismas", (fx) => {
+    afirmar.igual(ahora().toISOString(), RELOJ_FIJO);
+    const r = ejecutarComando(comando("CMD-A2"));
+    afirmar.igual(r.pedido.fechaConfirmacion, RELOJ_FIJO);
+    afirmar.igual(r.pedido.historial[0].fecha, RELOJ_FIJO);
+    fx.avanzarDias(1);
+    afirmar.igual(ahora().toISOString(), "2026-12-02T12:00:00.000Z");
+  });
+
+  /* ---------------- Numeración ---------------- */
+  prueba("Numeración consecutiva", "UV-003, UV-004 y UV-005 tras los dos pedidos de ejemplo", () => {
+    const r = ["CMD-N1", "CMD-N2", "CMD-N3"].map((id, i) => ejecutarComando(comando(id, { nombre: "Cliente " + (i + 1) })));
+    afirmar.profundo(r.map((x) => x.numero), ["UV-003", "UV-004", "UV-005"]);
+    afirmar.profundo(numeros(), ["UV-001", "UV-002", "UV-003", "UV-004", "UV-005"]);
+    afirmar.igual(leerAlmacenPedidos().ultimoNumero, 5);
+  });
+  prueba("Numeración consecutiva", "Un comando rechazado no consume número", () => {
+    afirmar.igual(ejecutarComando(comando("CMD-N4", { cantidad: "0" })).ok, false);
+    afirmar.igual(ejecutarComando(comando("CMD-N5")).numero, "UV-003");
+  });
+  prueba("Numeración consecutiva", "La numeración continúa según los pedidos guardados, aunque el contador vaya atrasado", () => {
+    const g = JSON.parse(crudoPedidos());
+    g.ultimoNumero = 1;   // contador atrasado: hay pedidos hasta UV-002
+    ALMACEN.setItem(CLAVE_PEDIDOS, JSON.stringify(g));
+    afirmar.igual(ejecutarComando(comando("CMD-N6")).numero, "UV-003");
+  });
+
+  /* ---------------- Idempotencia ---------------- */
+  prueba("Idempotencia", "Confirmaciones repetidas: el mismo comando tres veces crea un solo pedido", () => {
+    const c = comando("CMD-I1");
+    const r = [ejecutarComando(c), ejecutarComando(c), ejecutarComando(c)];
+    afirmar.ok(r.every((x) => x.ok));
+    afirmar.profundo(r.map((x) => x.numero), ["UV-003", "UV-003", "UV-003"]);
+    afirmar.profundo(r.map((x) => x.repetido), [false, true, true]);
+    afirmar.igual(leerAlmacenPedidos().pedidos.length, 3);
+    afirmar.igual(leerAlmacenPedidos().ultimoNumero, 3);
+  });
+  prueba("Idempotencia", "Mismo ID de comando con mismos datos: devuelve el mismo resultado que la operación original", () => {
+    const a = ejecutarComando(comando("CMD-I2"));
+    const b = ejecutarComando(comando("CMD-I2"));   // otro objeto, mismo ID y mismos datos
+    afirmar.profundo(b.pedido, a.pedido);
+    afirmar.igual(b.numero, a.numero);
+    afirmar.ok(b.repetido === true && a.repetido === false);
+  });
+  prueba("Idempotencia", "Mismo ID de comando con datos diferentes: se rechaza y no cambia nada", () => {
+    afirmar.ok(ejecutarComando(comando("CMD-I3")).ok);
+    const antes = crudoPedidos();
+    const r = ejecutarComando(comando("CMD-I3", { cantidad: "41" }));
+    afirmar.igual(r.ok, false);
+    afirmar.igual(r.codigo, "COMANDO_REUTILIZADO");
+    afirmar.igual(crudoPedidos(), antes, "el almacén no debe cambiar");
+  });
+
+  /* ---------------- Pedido duplicado ---------------- */
+  prueba("Pedido duplicado", "Tras repetir muchos comandos no aparece ningún número ni ID de comando repetido", () => {
+    for (let i = 1; i <= 5; i++) { const c = comando("CMD-D" + i, { nombre: "Cliente " + i }); ejecutarComando(c); ejecutarComando(c); ejecutarComando(c); }
+    const n = numeros();
+    afirmar.igual(n.length, 7);
+    afirmar.igual(new Set(n).size, n.length, "no debe haber números repetidos");
+    afirmar.igual(new Set(leerAlmacenPedidos().pedidos.map((p) => p.comandoId).filter(Boolean)).size, 5);
+  });
+  prueba("Pedido duplicado", "Dos comandos distintos con los mismos datos son dos pedidos distintos (el motor no adivina duplicados)", () => {
+    const a = ejecutarComando(comando("CMD-D6"));
+    const b = ejecutarComando(comando("CMD-D7"));
+    afirmar.ok(a.ok && b.ok);
+    afirmar.profundo([a.numero, b.numero], ["UV-003", "UV-004"]);
+    afirmar.ok(a.pedido.comandoId !== b.pedido.comandoId);
+  });
+
+  /* ---------------- Revisiones desactualizadas ---------------- */
+  prueba("Revisiones desactualizadas", "Versión de catálogo distinta: se rechaza sin crear pedido", () => {
+    const c = comando("CMD-V1"); c.versionCatalogo = "TEST-ANTIGUA";
+    const antes = crudoPedidos();
+    afirmar.igual(ejecutarComando(c).codigo, "CATALOGO_DESACTUALIZADO");
+    afirmar.igual(crudoPedidos(), antes);
+  });
+  prueba("Revisiones desactualizadas", "Límites cambiados aunque la versión sea la misma: también se rechaza", () => {
+    const c = comando("CMD-V2");   // preparado con madera 60 × 90
+    const cfg = JSON.parse(crudoConfig());
+    cfg.materiales.find((m) => m.id === "madera").anchoMax = 50;
+    ALMACEN.setItem(CLAVE_CONFIG, JSON.stringify(cfg));
+    const antes = crudoPedidos();
+    afirmar.igual(ejecutarComando(c).codigo, "CATALOGO_DESACTUALIZADO");
+    afirmar.igual(crudoPedidos(), antes);
+  });
+  prueba("Revisiones desactualizadas", "El borrador se detecta desactualizado cuando cambia la versión guardada", () => {
+    const c = comando("CMD-V3");
+    const borrador = { versionCatalogo: c.versionCatalogo, medidas: c.medidas };
+    afirmar.igual(comprobarCatalogo(borrador, c.datos).cambiado, false);
+    const cfg = JSON.parse(crudoConfig()); cfg.precios.versionCatalogo = "TEST-NUEVA";
+    ALMACEN.setItem(CLAVE_CONFIG, JSON.stringify(cfg));
+    const r = comprobarCatalogo(borrador, c.datos);
+    afirmar.igual(r.cambiado, true);
+    afirmar.igual(r.versionActual, "TEST-NUEVA");
+  });
+  // Nota: se prueba a los 29 y a los 32 días (no a los 30 exactos) para que el resultado no dependa de la zona horaria.
+  prueba("Revisiones desactualizadas", "Precios vencidos: a los 29 días se acepta; a los 32 días se rechaza (CONFIG_VENCIDA)", (fx) => {
+    fx.avanzarDias(29);
+    afirmar.ok(ejecutarComando(comando("CMD-V4")).ok, "a los 29 días debe aceptarse");
+    fx.avanzarDias(3);
+    const antes = crudoPedidos();
+    afirmar.igual(ejecutarComando(comando("CMD-V5")).codigo, "CONFIG_VENCIDA");
+    afirmar.igual(crudoPedidos(), antes);
+  });
+
+  /* ---------------- Medidas inválidas ---------------- */
+  [["ancho", "0"], ["ancho", "2.5"], ["ancho", "-3"], ["ancho", "abc"], ["ancho", ""], ["ancho", "61"], ["alto", "91"], ["cantidad", "0"], ["cantidad", "501"]].forEach(([campo, valor], i) => {
+    prueba("Medidas inválidas", campo + " = " + (valor === "" ? "(vacío)" : valor) + " se rechaza y no crea pedido", () => {
+      const antes = crudoPedidos();
+      const r = ejecutarComando(comando("CMD-M" + i, { [campo]: valor }));
+      afirmar.igual(r.ok, false);
+      afirmar.igual(r.codigo, "DATOS_INVALIDOS");
+      afirmar.ok(r.errores && r.errores[campo], "debe haber un error en " + campo);
+      afirmar.igual(crudoPedidos(), antes);
+    });
+  });
+  prueba("Medidas inválidas", "Los límites exactos sí se aceptan (madera 60 × 90 y cantidad 500)", () => {
+    afirmar.ok(ejecutarComando(comando("CMD-M20", { ancho: "60", alto: "90", cantidad: "500" })).ok);
+  });
+
+  /* ---------------- Cambio de material ---------------- */
+  prueba("Cambio de material", "Madera 55 × 85 es válida; al pasar a Vidrio (50 × 70) las medidas se conservan pero hay errores", () => {
+    const datos = datosOk({ ancho: "55", alto: "85" });
+    afirmar.profundo(validar(datos, MATERIALES_CONFIG), {});
+    datos.material = "vidrio";
+    const e = validar(datos, MATERIALES_CONFIG);
+    afirmar.ok(e.ancho && e.alto, "deben salir errores de ancho y alto");
+    afirmar.igual(datos.ancho, "55");
+    afirmar.igual(datos.alto, "85");
+  });
+  prueba("Cambio de material", "El motor rechaza confirmar Madera → Vidrio con las mismas medidas y no genera pedido", () => {
+    const c = comando("CMD-C1", { ancho: "55", alto: "85" });
+    c.datos.material = "vidrio";
+    const antes = crudoPedidos();
+    const r = ejecutarComando(c);
+    afirmar.igual(r.codigo, "DATOS_INVALIDOS");
+    afirmar.ok(r.errores.ancho && r.errores.alto);
+    afirmar.igual(crudoPedidos(), antes);
+    afirmar.igual(c.datos.ancho, "55", "las medidas escritas se conservan");
+  });
+
+  /* ---------------- Fallos del almacenamiento ---------------- */
+  prueba("Fallos del almacenamiento", "Escritura imposible: no se confirma, no se asigna número y el estado queda igual", (fx) => {
+    const antes = crudoPedidos();
+    fx.estado.fallarEscritura = true;
+    const r = ejecutarComando(comando("CMD-F1"));
+    afirmar.igual(r.ok, false);
+    afirmar.igual(r.codigo, "ERROR_ESCRITURA");
+    afirmar.igual(crudoPedidos(), antes);
+    fx.estado.fallarEscritura = false;
+    const r2 = ejecutarComando(comando("CMD-F1"));
+    afirmar.igual(r2.numero, "UV-003", "el número no debió consumirse");
+    afirmar.igual(r2.repetido, false);
+  });
+  prueba("Fallos del almacenamiento", "Escritura parcial (se guarda cortada): se detecta y se restaura el estado anterior", (fx) => {
+    const antes = crudoPedidos();
+    fx.estado.truncarProximaEscritura = true;
+    afirmar.igual(ejecutarComando(comando("CMD-F2")).ok, false);
+    afirmar.igual(crudoPedidos(), antes);
+    afirmar.igual(ejecutarComando(comando("CMD-F2")).numero, "UV-003");
+  });
+  prueba("Fallos del almacenamiento", "Almacenamiento no disponible: se informa y no se confirma nada", (fx) => {
+    fx.estado.fallarLectura = true;
+    afirmar.igual(ejecutarComando(comando("CMD-F3")).codigo, "ALMACENAMIENTO_NO_DISPONIBLE");
+    afirmar.ok(diagnosticarAlmacenamiento() !== null);
+  });
+  prueba("Fallos del almacenamiento", "Datos guardados corruptos: se rechaza sin tocar nada", (fx) => {
+    fx.datos.set(CLAVE_PEDIDOS, "{roto");
+    afirmar.igual(ejecutarComando(comando("CMD-F4")).codigo, "DATOS_CORRUPTOS");
+    afirmar.igual(crudoPedidos(), "{roto");
+    afirmar.igual(diagnosticarAlmacenamiento().codigo, "DATOS_CORRUPTOS");
+  });
+
+  /* ---------------- Migración v1 → v2 ---------------- */
+  const sembrarV1 = (fx, v1) => {
+    fx.datos.set(CLAVE_CONFIG, JSON.stringify(v1.config));
+    fx.datos.set(CLAVE_PEDIDOS, JSON.stringify(v1.pedidos));
+    fx.datos.delete(CLAVES_ALMACEN.respaldo);
+    fx.datos.delete(CLAVES_ALMACEN.historial);
+  };
+  prueba("Migración v1 → v2", "La primera visita ya nace en versión 2 y no necesita migrar", () => {
+    afirmar.igual(detectarEsquema(), "2");
+    afirmar.igual(migrarAlmacenamiento().estado, "al_dia");
+  });
+  prueba("Migración v1 → v2", "Migración válida: pasa a v2, crea la copia previa exacta y anota el historial", (fx) => {
+    sembrarV1(fx, datosPruebaV1());
+    const cfgCrudo = crudoConfig(), pedCrudo = crudoPedidos();
+    afirmar.igual(detectarEsquema(), "1");
+    const r = migrarAlmacenamiento();
+    afirmar.igual(r.estado, "migrado");
+    afirmar.igual(r.pedidos, 3);
+    afirmar.igual(JSON.parse(crudoPedidos()).esquema, 2);
+    afirmar.igual(JSON.parse(crudoConfig()).esquema, 2);
+    const resp = JSON.parse(ALMACEN.getItem(CLAVES_ALMACEN.respaldo));
+    afirmar.igual(resp.pedidos, pedCrudo, "la copia previa guarda el texto original de los pedidos");
+    afirmar.igual(resp.config, cfgCrudo, "la copia previa guarda el texto original de la configuración");
+    afirmar.igual(resp.creado, RELOJ_FIJO);
+    const h = leerHistorialMigraciones();
+    afirmar.igual(h.length, 1);
+    afirmar.igual(h[0].resultado, "migrado");
+    afirmar.igual(h[0].fecha, RELOJ_FIJO);
+    afirmar.igual(h[0].pedidos, 3);
+  });
+  prueba("Migración v1 → v2", "Los IDs y los números de pedido se conservan y los pedidos no desaparecen", (fx) => {
+    const antes = datosPruebaV1().pedidos.pedidos;
+    sembrarV1(fx, datosPruebaV1());
+    afirmar.igual(migrarAlmacenamiento().estado, "migrado");
+    const despues = JSON.parse(crudoPedidos());
+    ["numero", "borradorId", "comandoId", "materialId"].forEach((c) => afirmar.profundo(despues.pedidos.map((p) => p[c]), antes.map((p) => p[c]), "campo " + c));
+    afirmar.igual(despues.pedidos.length, 3);
+    afirmar.igual(despues.ultimoNumero, 3);
+    afirmar.igual(despues.comandos["CMD-PRUEBA-2"].numero, "UV-002");
+    afirmar.igual(despues.comandos["CMD-PRUEBA-3"].numero, "UV-003");
+    afirmar.ok(despues.pedidos.every((p) => p.historial.length === 1 && p.historial[0].evento === "confirmado"));
+  });
+  prueba("Migración v1 → v2", "Migración inválida (número repetido): se rechaza completa, los originales quedan idénticos y no se crea copia", (fx) => {
+    const malo = datosPruebaV1();
+    malo.pedidos.pedidos[1].numero = "UV-001";
+    sembrarV1(fx, malo);
+    const cfgAntes = crudoConfig(), pedAntes = crudoPedidos();
+    const r = migrarAlmacenamiento();
+    afirmar.igual(r.estado, "error");
+    afirmar.ok(r.errores.length > 0, "debe explicar los errores");
+    afirmar.igual(crudoConfig(), cfgAntes);
+    afirmar.igual(crudoPedidos(), pedAntes);
+    afirmar.igual(ALMACEN.getItem(CLAVES_ALMACEN.respaldo), null, "no debe crear copia previa");
+    afirmar.igual(detectarEsquema(), "1");
+  });
+  prueba("Migración v1 → v2", "Si no se puede crear la copia previa, no se migra nada", (fx) => {
+    sembrarV1(fx, datosPruebaV1());
+    const cfgAntes = crudoConfig(), pedAntes = crudoPedidos();
+    fx.estado.fallarEscritura = true;
+    afirmar.igual(migrarAlmacenamiento().estado, "error");
+    afirmar.igual(crudoConfig(), cfgAntes);
+    afirmar.igual(crudoPedidos(), pedAntes);
+  });
+  prueba("Migración v1 → v2", "Si falla al escribir a mitad de la migración, se restaura todo como estaba", (fx) => {
+    sembrarV1(fx, datosPruebaV1());
+    const cfgAntes = crudoConfig(), pedAntes = crudoPedidos();
+    fx.estado.escrituras = 0;
+    fx.estado.fallarEnEscrituraNumero = 3;   // 1.ª: copia previa, 2.ª: configuración, 3.ª: pedidos (falla)
+    afirmar.igual(migrarAlmacenamiento().estado, "error");
+    afirmar.igual(crudoConfig(), cfgAntes, "la configuración debe volver a su texto original");
+    afirmar.igual(crudoPedidos(), pedAntes);
+  });
+  prueba("Migración v1 → v2", "Repetir la migración no cambia nada", (fx) => {
+    sembrarV1(fx, datosPruebaV1());
+    afirmar.igual(migrarAlmacenamiento().estado, "migrado");
+    const tras = crudoPedidos();
+    afirmar.igual(migrarAlmacenamiento().estado, "al_dia");
+    afirmar.igual(crudoPedidos(), tras);
+  });
+
+  /* ---------------- Restauración JSON ---------------- */
+  // Deja el almacén con 1 pedido nuevo (UV-003) y 1 ajuste, y devuelve el texto de la copia de seguridad.
+  const prepararCopia = () => {
+    afirmar.ok(ejecutarComando(comando("CMD-R1")).ok, "la preparación del pedido debe funcionar");
+    const a = crearAjuste({ comandoId: "AJU-R1", pedidoNumero: "UV-003", datos: datosOk({ cantidad: "45" }), motivo: "Corrección de cantidad" });
+    afirmar.ok(a.ok, "la preparación del ajuste debe funcionar");
+    return generarCopia();
+  };
+  prueba("Restauración JSON", "Válida: restaura pedidos, ajustes, comandos y catálogo idénticos a la copia", (fx) => {
+    const texto = prepararCopia();
+    const g = leerAlmacenPedidos();
+    const cat = JSON.parse(crudoConfig());
+    fx.datos.delete(CLAVE_PEDIDOS);   // el almacén pierde los pedidos
+    const r = restaurarCopia(texto);
+    afirmar.ok(r.ok, JSON.stringify(r));
+    afirmar.igual(r.total, 3);
+    const h = leerAlmacenPedidos();
+    afirmar.profundo(h.pedidos, g.pedidos);
+    afirmar.profundo(h.ajustes, g.ajustes);
+    afirmar.profundo(h.comandos, g.comandos);
+    afirmar.igual(h.ultimoNumero, g.ultimoNumero);
+    afirmar.profundo(JSON.parse(crudoConfig()).materiales, cat.materiales);
+  });
+  prueba("Restauración JSON", "Analizar una copia válida no escribe nada hasta que se aplica", () => {
+    const texto = prepararCopia();
+    const ped = crudoPedidos(), cfg = crudoConfig();
+    const r = analizarCopia(texto);
+    afirmar.ok(r.ok);
+    afirmar.igual(r.resumen.pedidos, 3);
+    afirmar.igual(r.resumen.ajustes, 1);
+    afirmar.igual(r.resumen.versionCatalogo, "TEST-2026.12");
+    afirmar.igual(crudoPedidos(), ped);
+    afirmar.igual(crudoConfig(), cfg);
+  });
+  const defectos = [
+    ["texto que no es JSON", () => "esto no es json"],
+    ["JSON sin la estructura de una copia", () => "{}"],
+    ["un arreglo en vez de un objeto", () => "[]"],
+    ["versión de copia no reconocida (7)", (c) => { c.version = 7; }],
+    ["pedidos con número repetido", (c) => { c.pedidos.pedidos[1].numero = "UV-001"; }],
+    ["pedido con un material que no existe", (c) => { c.pedidos.pedidos[0].materialId = "titanio"; }],
+    ["pedido con cantidad fuera de rango (501)", (c) => { c.pedidos.pedidos[0].cantidad = 501; }],
+    ["material con medida máxima inválida", (c) => { c.catalogo.materiales[0].anchoMax = 0; }],
+    ["ajuste con el historial roto", (c) => { c.pedidos.ajustes[0].cambios[0].antes = 999; }],
+  ];
+  defectos.forEach(([nombre, estropear]) => {
+    prueba("Restauración JSON", "Inválida: " + nombre + " → se rechaza completa", () => {
+      const obj = JSON.parse(prepararCopia());
+      const salida = estropear(obj);
+      const texto = typeof salida === "string" ? salida : JSON.stringify(obj);
+      const ped = crudoPedidos(), cfg = crudoConfig();
+      const r = restaurarCopia(texto);
+      afirmar.igual(r.ok, false);
+      afirmar.ok(/No se ha cambiado nada/.test(r.error), "el mensaje debe decir que no se cambió nada");
+      afirmar.igual(crudoPedidos(), ped, "los pedidos no deben cambiar");
+      afirmar.igual(crudoConfig(), cfg, "la configuración no debe cambiar");
+    });
+  });
+  prueba("Restauración JSON", "Fallo al escribir a mitad de la restauración: se devuelve todo como estaba", (fx) => {
+    const copiaA = prepararCopia();                                  // estado A (3 pedidos)
+    ejecutarComando(comando("CMD-R9", { nombre: "Otro Cliente" })); // estado B (4 pedidos)
+    const cfgB = JSON.parse(crudoConfig()); cfgB.precios.versionCatalogo = "TEST-OTRA";
+    ALMACEN.setItem(CLAVE_CONFIG, JSON.stringify(cfgB));
+    const ped = crudoPedidos(), cfg = crudoConfig();
+    fx.estado.escrituras = 0;
+    fx.estado.fallarEnEscrituraNumero = 2;   // la 1.ª escritura (configuración) funciona; la 2.ª (pedidos) falla
+    const r = restaurarCopia(copiaA);
+    afirmar.igual(r.ok, false);
+    afirmar.igual(crudoPedidos(), ped);
+    afirmar.igual(crudoConfig(), cfg, "la configuración ya escrita debe volver a su texto anterior");
+  });
+
+  /* ---------------- Historial de ajustes ---------------- */
+  prueba("Historial de ajustes", "Un ajuste no modifica el pedido original y encadena los valores anteriores", () => {
+    ejecutarComando(comando("CMD-H1"));
+    const textoPedido = () => JSON.stringify(leerAlmacenPedidos().pedidos.find((p) => p.numero === "UV-003"));
+    const original = textoPedido();
+    const a1 = crearAjuste({ comandoId: "AJU-H1", pedidoNumero: "UV-003", datos: datosOk({ cantidad: "45" }), motivo: "El cliente pidió más unidades" });
+    const a2 = crearAjuste({ comandoId: "AJU-H2", pedidoNumero: "UV-003", datos: datosOk({ cantidad: "45", ancho: "25" }), motivo: "Corrección de medida" });
+    afirmar.ok(a1.ok && a2.ok);
+    afirmar.profundo([a1.ajuste.id, a2.ajuste.id], ["UV-003-A1", "UV-003-A2"]);
+    afirmar.igual(textoPedido(), original, "el pedido original no debe cambiar");
+    const g = leerAlmacenPedidos();
+    const actual = estadoActualPedido(g.pedidos.find((p) => p.numero === "UV-003"), g.ajustes);
+    afirmar.igual(actual.cantidad, 45);
+    afirmar.igual(actual.ancho, 25);
+    const cambio = a2.ajuste.cambios.find((c) => c.campo === "ancho");
+    afirmar.ok(cambio.antes === 20 && cambio.despues === 25);
+    afirmar.igual(a1.ajuste.fecha, RELOJ_FIJO);
+  });
+  prueba("Historial de ajustes", "Un ajuste repetido no se duplica y el mismo ID con otros datos se rechaza", () => {
+    ejecutarComando(comando("CMD-H2"));
+    const pedir = (extra) => crearAjuste({ comandoId: "AJU-H3", pedidoNumero: "UV-003", datos: datosOk(extra), motivo: "El cliente pidió más unidades" });
+    const a = pedir({ cantidad: "45" });
+    const b = pedir({ cantidad: "45" });
+    afirmar.ok(a.ok && b.ok && b.repetido === true);
+    afirmar.igual(leerAlmacenPedidos().ajustes.length, 1);
+    afirmar.igual(pedir({ cantidad: "99" }).codigo, "COMANDO_REUTILIZADO");
+    afirmar.igual(leerAlmacenPedidos().ajustes.length, 1);
+  });
+  prueba("Historial de ajustes", "Un ajuste con cambio de material inválido se rechaza y no cambia nada", () => {
+    ejecutarComando(comando("CMD-H3", { ancho: "55", alto: "85" }));
+    const antes = crudoPedidos();
+    const r = crearAjuste({ comandoId: "AJU-H4", pedidoNumero: "UV-003", datos: datosOk({ ancho: "55", alto: "85", material: "vidrio" }), motivo: "Cambio de material" });
+    afirmar.igual(r.codigo, "DATOS_INVALIDOS");
+    afirmar.igual(crudoPedidos(), antes);
+  });
+  prueba("Historial de ajustes", "Si falla el guardado, no se crea el ajuste y el estado queda igual", (fx) => {
+    ejecutarComando(comando("CMD-H4"));
+    const antes = crudoPedidos();
+    fx.estado.fallarEscritura = true;
+    const r = crearAjuste({ comandoId: "AJU-H5", pedidoNumero: "UV-003", datos: datosOk({ cantidad: "45" }), motivo: "Prueba de fallo al guardar" });
+    afirmar.igual(r.codigo, "ERROR_ESCRITURA");
+    afirmar.igual(crudoPedidos(), antes);
+  });
+  /* ---------------- Imagen adjunta (solo interfaz) ---------------- */
+  const SUITE_IMG = "Imagen adjunta (solo interfaz)";
+  prueba(SUITE_IMG, "Se aceptan PNG, JPG, WebP y SVG, y el límite exacto de 10 MB", () => {
+    [["a.png", "image/png"], ["a.jpg", "image/jpeg"], ["a.jpeg", "image/jpeg"], ["a.webp", "image/webp"], ["a.svg", "image/svg+xml"]].forEach(([n, t]) => afirmar.igual(validarImagen({ name: n, type: t, size: 2048 }), null, n));
+    afirmar.igual(validarImagen({ name: "limite.png", type: "image/png", size: 10 * 1024 * 1024 }), null);
+  });
+  prueba(SUITE_IMG, "Se rechazan archivos que no son una imagen aceptada (PDF, GIF, texto, sin extensión)", () => {
+    [["a.pdf", "application/pdf"], ["a.gif", "image/gif"], ["a.txt", "text/plain"], ["a", ""], ["a.exe", ""]].forEach(([n, t]) => afirmar.ok(validarImagen({ name: n, type: t, size: 2048 }) !== null, n + " debería rechazarse"));
+  });
+  prueba(SUITE_IMG, "Se rechaza más de 10 MB (por un byte) y un archivo vacío", () => {
+    afirmar.ok(/máximo es 10 MB/.test(validarImagen({ name: "g.png", type: "image/png", size: 10 * 1024 * 1024 + 1 })));
+    afirmar.ok(/vacío/.test(validarImagen({ name: "v.png", type: "image/png", size: 0 })));
+  });
+  prueba(SUITE_IMG, "Sin tipo informado se decide por la extensión; un tipo informado distinto manda sobre el nombre", () => {
+    afirmar.igual(validarImagen({ name: "FOTO.JPG", type: "", size: 2048 }), null);
+    afirmar.ok(validarImagen({ name: "falso.png", type: "application/pdf", size: 2048 }) !== null);
+  });
+  prueba(SUITE_IMG, "Validar una imagen no toca el almacenamiento ni consume número", () => {
+    const antes = crudoPedidos();
+    validarImagen({ name: "a.png", type: "image/png", size: 2048 });
+    validarImagen({ name: "a.pdf", type: "application/pdf", size: 2048 });
+    afirmar.igual(crudoPedidos(), antes);
+  });
+  return pruebas;
+}
+
+// Ejecuta todas las pruebas, cada una en su propia fixture. No modifica los datos reales del navegador.
+function ejecutarSuiteMotor() {
+  const pruebas = definirPruebasMotor();
+  const reales = () => JSON.stringify(Object.values(CLAVES_ALMACEN).map((k) => { try { return ALMACEN_REAL.getItem(k); } catch (e) { return "no disponible"; } }));
+  const antes = reales();
+  const resultados = pruebas.map((p) => {
+    try { conFixture(p.cuerpo); return { suite: p.suite, nombre: p.nombre, ok: true }; }
+    catch (e) { return { suite: p.suite, nombre: p.nombre, ok: false, error: String(e && e.message ? e.message : e) }; }
+  });
+  const intacto = reales() === antes;
+  resultados.push({ suite: "Aislamiento", nombre: "La suite no modificó los datos reales del navegador", ok: intacto, error: intacto ? undefined : "Los datos reales cambiaron durante las pruebas." });
+  const pasadas = resultados.filter((r) => r.ok).length;
+  return { resultados, total: resultados.length, pasadas, falladas: resultados.length - pasadas, reloj: RELOJ_FIJO };
+}
+
+function PanelSuiteMotor() {
+  const [informe, setInforme] = useState(null);
+  const btn = "rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-neutral-900 hover:border-neutral-900";
+  const ejecutar = () => {
+    const a = ejecutarSuiteMotor();
+    const b = ejecutarSuiteMotor();   // segunda ejecución: debe dar exactamente lo mismo
+    setInforme({ ...a, identicos: JSON.stringify(a.resultados) === JSON.stringify(b.resultados) });
+  };
+  const grupos = informe ? informe.resultados.reduce((m, r) => { (m[r.suite] = m[r.suite] || []).push(r); return m; }, {}) : {};
+  return (
+    <div>
+      <p className="font-semibold text-neutral-900">Suite de pruebas automáticas del motor</p>
+      <p className="mt-1 text-xs text-neutral-500">Cada prueba usa un almacenamiento falso, un catálogo de prueba y un reloj fijo (1 dic 2026, 12:00 UTC). No toca tus datos reales. Al pulsar, se ejecuta dos veces para comprobar que da los mismos resultados.</p>
+      <button type="button" onClick={ejecutar} className={"mt-3 " + btn}>Ejecutar suite de pruebas</button>
+      {informe && (
+        <div className="mt-3">
+          <p className={informe.falladas === 0 ? "font-semibold text-green-800" : "font-semibold text-red-700"}>{informe.total} pruebas ejecutadas · {informe.pasadas} pasaron · {informe.falladas} fallaron</p>
+          <p className={"text-xs " + (informe.identicos ? "text-green-800" : "text-red-700")}>Segunda ejecución: {informe.identicos ? "resultados idénticos (repetible)." : "resultados DISTINTOS: algo no es repetible."}</p>
+          {Object.entries(grupos).map(([suite, lista]) => (
+            <div key={suite} className="mt-3">
+              <p className="text-xs font-semibold text-neutral-900">{suite} ({lista.filter((r) => r.ok).length}/{lista.length})</p>
+              <ul className="mt-1 space-y-0.5 text-xs">
+                {lista.map((r, i) => (
+                  <li key={i} className={r.ok ? "text-green-800" : "text-red-700"}>{r.ok ? "✔" : "✘"} {r.nombre}{!r.ok && r.error ? " → " + r.error : ""}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+function HerramientasDatos() {
+  const [, forzar] = useState(0);
+  const [modo, setModo] = useState(FALLO_SIMULADO);
+  const [copia, setCopia] = useState("");
+  const [aviso, setAviso] = useState(null);
+  const [pidiendo, setPidiendo] = useState(false);
+  const avisarCambio = () => { window.dispatchEvent(new Event(EVENTO_ACTUALIZADO)); forzar((n) => n + 1); };
+  const cambiarModo = (ev) => { ponerFalloSimulado(ev.target.value); setModo(ev.target.value); avisarCambio(); };
+  const generar = () => {
+    try { setCopia(generarCopia()); setAviso({ tipo: "ok", texto: "Copia generada. Cópiala y guárdala en un lugar seguro." }); }
+    catch (e) { setAviso({ tipo: "error", texto: "No se pudo generar la copia: los datos guardados no se pueden leer ahora mismo." }); }
+  };
+  const pedirRestaurar = () => {
+    if (!copia.trim()) { setAviso({ tipo: "error", texto: "Pega primero el JSON de una copia de seguridad." }); return; }
+    setPidiendo(true);
+  };
+  const restaurar = () => {
+    setPidiendo(false);
+    const r = restaurarCopia(copia);
+    setAviso(r.ok ? { tipo: "ok", texto: "Copia restaurada: " + r.total + " pedidos guardados." } : { tipo: "error", texto: r.error, detalles: r.errores });
+    avisarCambio();
+  };
+  const accion = (fn, textoOk, textoError) => () => { setAviso(fn() ? { tipo: "ok", texto: textoOk } : { tipo: "error", texto: textoError }); avisarCambio(); };
+  const resumen = resumenAlmacen();
+  const diag = diagnosticarAlmacenamiento();
+  const btn = "rounded-full border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-neutral-900 hover:border-neutral-900";
+  return (
+    <section id="datos" className="bg-neutral-100">
+      <div className="mx-auto max-w-3xl px-4 py-10">
+        <details className="rounded-2xl border border-neutral-200 bg-white p-5">
+          <summary className="cursor-pointer text-sm font-semibold">Datos guardados y pruebas de errores (solo demo)</summary>
+          <div className="mt-4 space-y-6 text-sm text-neutral-700">
+            <div>
+              <p className="font-semibold text-neutral-900">Estado</p>
+              <p className="mt-1">{resumen ? "Pedidos guardados: " + resumen.total + " · Último número: " + resumen.ultimo : "No se pueden leer los pedidos guardados ahora mismo."}</p>
+              {diag && <p className="mt-1 text-red-700">{diag.mensaje}</p>}
+            </div>
+            <div>
+              <p className="font-semibold text-neutral-900">Simular un fallo de almacenamiento</p>
+              <p className="mt-1 text-xs text-neutral-500">No borra ni cambia ningún dato real: solo hace que la página crea que algo falla. Se apaga al recargar.</p>
+              <select value={modo} onChange={cambiarModo} className="mt-2 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm">
+                <option value="ninguno">Ninguno (funcionamiento normal)</option>
+                <option value="no_disponible">localStorage no disponible</option>
+                <option value="escritura">Fallo al guardar</option>
+                <option value="corrupto">Datos de pedidos corruptos (al leer)</option>
+              </select>
+              <div className="mt-3 flex flex-col sm:flex-row gap-2">
+                <button type="button" onClick={accion(() => cambiarFechaPrecios("2026-01-01"), "Precios marcados como vencidos (fecha 2026-01-01).", "No se pudo cambiar la fecha de precios.")} className={btn}>Simular precios vencidos</button>
+                <button type="button" onClick={accion(() => cambiarFechaPrecios(ahora().toISOString().slice(0, 10)), "Fecha de precios restaurada a hoy.", "No se pudo cambiar la fecha de precios.")} className={btn}>Restaurar fecha de precios (hoy)</button>
+              </div>
+            </div>
+            <PanelMigracion />
+            <PanelSuiteMotor />
+            <div>
+              <p className="font-semibold text-neutral-900">Copia de seguridad (JSON)</p>
+              <textarea value={copia} onChange={(ev) => setCopia(ev.target.value)} rows="7" placeholder="Aquí aparece la copia, o pega aquí una para restaurarla." className="mt-2 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 font-mono text-xs" />
+              <div className="mt-2 flex flex-col sm:flex-row gap-2">
+                <button type="button" onClick={generar} className={btn}>Generar copia de seguridad</button>
+                <button type="button" onClick={pedirRestaurar} className={btn}>Restaurar desde este JSON</button>
+              </div>
+              {pidiendo && (
+                <div role="alert" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
+                  <p>Esto reemplaza los pedidos guardados por los de la copia. ¿Continuar?</p>
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" onClick={restaurar} className={btn}>Sí, restaurar</button>
+                    <button type="button" onClick={() => setPidiendo(false)} className={btn}>Cancelar</button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {aviso && (
+              <div role={aviso.tipo === "error" ? "alert" : "status"} className={"rounded-xl border px-4 py-3 " + (aviso.tipo === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-green-200 bg-green-50 text-green-800")}>
+                <p>{aviso.texto}</p>
+                {aviso.detalles && aviso.detalles.slice(0, 5).map((d, i) => <p key={i} className="mt-1">· {d}</p>)}
+              </div>
+            )}
+          </div>
+        </details>
+      </div>
+    </section>
+  );
+}
+
+const ETIQUETAS_CAMPO = { cliente: "Nombre o empresa", email: "Correo electrónico", materialId: "Material", ancho: "Ancho (cm)", alto: "Alto (cm)", cantidad: "Cantidad", terminacion: "Terminación", uso: "Uso", detalle: "Detalle", totalEstimado: "Importe estimado DEMO" };
+const nombreMaterial = (id) => { const m = MATERIALES_CONFIG.find((x) => x.id === id); return m ? m.nombre : String(id); };
+const mostrarValor = (campo, v) => {
+  if (campo === "materialId") return nombreMaterial(v);
+  if (campo === "totalEstimado") return v === null || v === undefined ? "sin importe" : dinero(v);
+  return v === "" || v === null || v === undefined ? "(vacío)" : String(v);
+};
+
+function HistorialPedidos() {
+  const [, forzar] = useState(0);
+  const [abierto, setAbierto] = useState(null);     // número del pedido desplegado
+  const [editando, setEditando] = useState(null);   // ajuste que se está escribiendo
+  const [aviso, setAviso] = useState(null);
+  useEffect(() => {
+    const f = () => forzar((n) => n + 1);
+    window.addEventListener(EVENTO_ACTUALIZADO, f);
+    window.addEventListener("storage", f);
+    return () => { window.removeEventListener(EVENTO_ACTUALIZADO, f); window.removeEventListener("storage", f); };
+  }, []);
+
+  let almacen = null;
+  try { almacen = leerAlmacenPedidos(); } catch (e) { almacen = null; }
+  const btn = "rounded-full border border-neutral-300 px-4 py-2 text-xs font-semibold text-neutral-900 hover:border-neutral-900";
+  const fechaLarga = (iso) => new Date(iso).toLocaleString("es-UY", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  const pedEd = editando && almacen ? almacen.pedidos.find((p) => p.numero === editando.numero) : null;
+  const actualEd = pedEd ? estadoActualPedido(pedEd, almacen.ajustes) : null;
+  const errores = editando ? validar(editando.datos, MATERIALES_CONFIG) : {};
+  const errorMotivo = editando && (editando.motivo.trim().length < 5 || editando.motivo.length > 300) ? "Escribe el motivo del ajuste (entre 5 y 300 caracteres)." : null;
+  const verError = (clave) => (editando && editando.intento ? errores[clave] : undefined);
+  const clase = (error) => (error ? ENTRADA.replace("border-neutral-300", "border-red-500") : ENTRADA);
+  const cambiosVista = editando && actualEd && Object.keys(errores).length === 0 ? calcularCambios(actualEd, editando.datos) : null;
+  const campo = (clave) => ({ value: editando.datos[clave], className: clase(verError(clave)), onChange: (ev) => { const v = ev.target.value; setEditando((s) => ({ ...s, datos: { ...s.datos, [clave]: v }, errorGuardado: null })); } });
+
+  const abrirAjuste = (p) => {
+    const a = estadoActualPedido(p, almacen.ajustes);
+    setAviso(null);
+    setEditando({ numero: p.numero, comandoId: crearIdAjuste(), motivo: "", intento: false, errorGuardado: null,
+      datos: { nombre: a.cliente, email: a.email, material: a.materialId, ancho: String(a.ancho), alto: String(a.alto), cantidad: String(a.cantidad), terminacion: a.terminacion, uso: a.uso, detalle: a.detalle || "" } });
+  };
+  const registrar = () => {
+    if (Object.keys(errores).length > 0 || errorMotivo) { setEditando({ ...editando, intento: true, errorGuardado: "Revisa los campos marcados en rojo." }); return; }
+    const r = crearAjuste({ comandoId: editando.comandoId, pedidoNumero: editando.numero, datos: editando.datos, motivo: editando.motivo });
+    if (r.ok) {
+      setAviso({ tipo: "ok", texto: "Ajuste " + r.ajuste.id + " registrado. El pedido original no se ha modificado." });
+      setEditando(null);
+      window.dispatchEvent(new Event(EVENTO_ACTUALIZADO));
+    } else setEditando({ ...editando, intento: true, errorGuardado: r.error + (r.errores ? " " + Object.values(r.errores).join(" ") : "") });
+  };
+
+  return (
+    <section id="historial" className="mx-auto max-w-3xl px-4 py-16 sm:py-24">
+      <Titulo etiqueta="Historial de pedidos" titulo="Pedidos confirmados y sus ajustes" texto="Los pedidos confirmados nunca se sobrescriben ni se borran. Si hay que corregir algo, se crea un ajuste vinculado al pedido original, con su fecha y su motivo." />
+      <p className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Limitación de la demo: no hay servidor ni usuarios, así que no hay permisos reales. Cualquiera que abra esta página puede crear ajustes y no se identifica quién los hace. En un sistema real, los ajustes exigirían iniciar sesión y registrar al autor.</p>
+      {aviso && <p role="status" className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{aviso.texto}</p>}
+      {!almacen && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">No se pueden leer los pedidos guardados ahora mismo. No se ha modificado nada.</p>}
+      {almacen && almacen.pedidos.length === 0 && <p className="text-sm text-neutral-600">Todavía no hay pedidos confirmados.</p>}
+      <div className="space-y-3">
+        {almacen && almacen.pedidos.slice().reverse().map((p) => {
+          const susAjustes = almacen.ajustes.filter((a) => a.pedidoNumero === p.numero);
+          const actual = estadoActualPedido(p, almacen.ajustes);
+          const abiertoAhora = abierto === p.numero;
+          return (
+            <article key={p.numero} className="rounded-2xl border border-neutral-200 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold">{p.numero} · {p.cliente}</p>
+                  <p className="text-xs text-neutral-500">Confirmado el {fechaLarga(p.fechaConfirmacion)} · {susAjustes.length === 0 ? "sin ajustes" : susAjustes.length + (susAjustes.length === 1 ? " ajuste" : " ajustes")}</p>
+                </div>
+                <button type="button" onClick={() => { setAbierto(abiertoAhora ? null : p.numero); setEditando(null); }} className={btn}>{abiertoAhora ? "Ocultar historial" : "Ver historial"}</button>
+              </div>
+              {abiertoAhora && (
+                <div className="mt-4 space-y-5 text-sm">
+                  <div>
+                    <p className="font-semibold">Valores originales <span className="font-normal text-neutral-500">(no se modifican)</span></p>
+                    <dl className="mt-1 divide-y divide-neutral-100">
+                      {[...CAMPOS_AJUSTABLES, "totalEstimado"].map((c) => (
+                        <div key={c} className="flex justify-between gap-3 py-1"><dt className="text-neutral-500">{ETIQUETAS_CAMPO[c]}</dt><dd className="text-right break-words">{mostrarValor(c, p[c])}</dd></div>
+                      ))}
+                    </dl>
+                  </div>
+                  {susAjustes.length > 0 && (
+                    <div>
+                      <p className="font-semibold">Valores actuales <span className="font-normal text-neutral-500">(original + ajustes)</span></p>
+                      <dl className="mt-1 divide-y divide-neutral-100">
+                        {[...CAMPOS_AJUSTABLES, "totalEstimado"].map((c) => {
+                          const cambio = String(actual[c]) !== String(p[c] === undefined ? null : p[c]);
+                          return <div key={c} className="flex justify-between gap-3 py-1"><dt className="text-neutral-500">{ETIQUETAS_CAMPO[c]}</dt><dd className={"text-right break-words " + (cambio ? "font-semibold text-accent" : "")}>{mostrarValor(c, actual[c])}</dd></div>;
+                        })}
+                      </dl>
+                    </div>
+                  )}
+                  <div>
+                    <p className="font-semibold">Línea de tiempo</p>
+                    <ol className="mt-2 space-y-3 border-l-2 border-neutral-200 pl-4">
+                      <li><p className="font-medium">Pedido confirmado</p><p className="text-xs text-neutral-500">{fechaLarga(p.fechaConfirmacion)}</p></li>
+                      {susAjustes.map((a) => (
+                        <li key={a.id}>
+                          <p className="font-medium">Ajuste {a.id}</p>
+                          <p className="text-xs text-neutral-500">{fechaLarga(a.fecha)} · {a.autor}</p>
+                          <p className="mt-1">Motivo: {a.motivo}</p>
+                          <ul className="mt-1 space-y-0.5 text-xs">
+                            {a.cambios.map((ch, i) => <li key={i}>{ETIQUETAS_CAMPO[ch.campo]}: {mostrarValor(ch.campo, ch.antes)} → <span className="font-semibold">{mostrarValor(ch.campo, ch.despues)}</span></li>)}
+                          </ul>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                  {!(editando && editando.numero === p.numero) && <button type="button" onClick={() => abrirAjuste(p)} className={btn}>Crear ajuste</button>}
+                  {editando && editando.numero === p.numero && (
+                    <form noValidate onSubmit={(ev) => { ev.preventDefault(); registrar(); }} className="grid gap-4 rounded-xl bg-neutral-50 p-4 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <p className="font-semibold">Nuevo ajuste para {p.numero}</p>
+                        <p className="text-xs text-neutral-500">Cambia solo lo que haga falta. El pedido original no se modifica: el ajuste queda vinculado a él.</p>
+                      </div>
+                      <div className="sm:col-span-2"><Campo etiqueta="Nombre o empresa"><input type="text" {...campo("nombre")} /></Campo><Mensaje error={verError("nombre")} /></div>
+                      <div className="sm:col-span-2"><Campo etiqueta="Correo electrónico"><input type="email" {...campo("email")} /></Campo><Mensaje error={verError("email")} /></div>
+                      <div><Campo etiqueta="Material"><select {...campo("material")}>{MATERIALES_CONFIG.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}</select></Campo><Mensaje error={verError("material")} /></div>
+                      <div><Campo etiqueta="Terminación"><select {...campo("terminacion")}>{TERMINACIONES_FORM.map((t) => <option key={t}>{t}</option>)}</select></Campo><Mensaje error={verError("terminacion")} /></div>
+                      <div><Campo etiqueta="Ancho (cm)"><input type="text" inputMode="numeric" {...campo("ancho")} /></Campo><Mensaje error={verError("ancho")} /></div>
+                      <div><Campo etiqueta="Alto (cm)"><input type="text" inputMode="numeric" {...campo("alto")} /></Campo><Mensaje error={verError("alto")} /></div>
+                      <div><Campo etiqueta="Cantidad"><input type="text" inputMode="numeric" {...campo("cantidad")} /></Campo><Mensaje error={verError("cantidad")} /></div>
+                      <div><Campo etiqueta="Uso"><select {...campo("uso")}>{USOS_FORM.map((u) => <option key={u}>{u}</option>)}</select></Campo><Mensaje error={verError("uso")} /></div>
+                      <div className="sm:col-span-2"><Campo etiqueta="Detalle"><textarea rows="3" {...campo("detalle")} /></Campo><Mensaje error={verError("detalle")} /></div>
+                      <div className="sm:col-span-2">
+                        <Campo etiqueta="Motivo del ajuste (obligatorio)"><textarea rows="2" value={editando.motivo} onChange={(ev) => { const v = ev.target.value; setEditando((s) => ({ ...s, motivo: v, errorGuardado: null })); }} className={clase(editando.intento && errorMotivo)} /></Campo>
+                        <Mensaje error={editando.intento ? errorMotivo : null} ayuda={editando.motivo.length + " / 300 caracteres"} />
+                      </div>
+                      <div className="sm:col-span-2 rounded-xl border border-neutral-200 bg-white p-3 text-xs">
+                        <p className="font-semibold">Cambios que se registrarán</p>
+                        {cambiosVista === null ? <p className="mt-1 text-neutral-500">Corrige los errores para ver los cambios.</p>
+                          : cambiosVista.length === 0 ? <p className="mt-1 text-neutral-500">Todavía no hay cambios respecto a los valores actuales.</p>
+                          : <ul className="mt-1 space-y-0.5">{cambiosVista.map((ch) => <li key={ch.campo}>{ETIQUETAS_CAMPO[ch.campo]}: {mostrarValor(ch.campo, ch.antes)} → <span className="font-semibold">{mostrarValor(ch.campo, ch.despues)}</span></li>)}</ul>}
+                      </div>
+                      {editando.errorGuardado && <p role="alert" className="sm:col-span-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{editando.errorGuardado}</p>}
+                      <div className="sm:col-span-2 flex flex-col sm:flex-row gap-2">
+                        <button type="submit" className="rounded-full bg-accent px-6 py-2 text-xs font-semibold text-white hover:bg-accent-dark">Registrar ajuste</button>
+                        <button type="button" onClick={() => setEditando(null)} className={btn}>Cancelar</button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function CopiaSeguridad() {
+  const [pendiente, setPendiente] = useState(null);   // copia ya validada, esperando que el usuario confirme
+  const [aviso, setAviso] = useState(null);
+  const [clave, setClave] = useState(0);              // para poder volver a elegir el mismo archivo
+  const btn = "rounded-full border border-neutral-600 px-4 py-2 text-xs font-semibold text-white hover:border-white";
+  const reiniciarSelector = () => setClave((n) => n + 1);
+
+  const exportar = async () => {
+    let texto;
+    try { texto = generarCopia(); }
+    catch (e) { setAviso({ tipo: "error", texto: "No se pudo preparar la copia: los datos guardados no se pueden leer ahora mismo. No se ha cambiado nada." }); return; }
+    try {
+      const descargas = window.claude && window.claude.use ? await window.claude.use("downloads") : null;
+      if (!descargas) { setAviso({ tipo: "error", texto: "Este navegador no permite descargar archivos desde la página. Usa «Generar copia de seguridad» en la sección «Datos guardados» y copia el texto." }); return; }
+      await descargas.save({ filename: "kodarvia-uv-copia-" + ahora().toISOString().slice(0, 10) + ".json", data: texto });
+      setAviso({ tipo: "ok", texto: "Copia exportada. Guarda el archivo en un lugar seguro." });
+    } catch (e) {
+      setAviso({ tipo: "error", texto: e && e.code === "declined" ? "Cancelaste el guardado: no se ha creado ningún archivo." : "No se pudo guardar el archivo (" + ((e && e.code) || "error desconocido") + "). Los datos guardados no se han modificado." });
+    }
+  };
+
+  const elegirArchivo = async (ev) => {
+    const archivo = ev.target.files && ev.target.files[0];
+    setPendiente(null);
+    if (!archivo) return;
+    if (archivo.size > 2 * 1024 * 1024) { setAviso({ tipo: "error", texto: "El archivo es demasiado grande (máximo 2 MB). No se ha cambiado nada." }); reiniciarSelector(); return; }
+    let texto;
+    try { texto = await archivo.text(); }
+    catch (e) { setAviso({ tipo: "error", texto: "No se pudo leer el archivo. No se ha cambiado nada." }); reiniciarSelector(); return; }
+    const r = analizarCopia(texto);
+    if (!r.ok) { setAviso({ tipo: "error", texto: r.error, detalles: r.errores }); reiniciarSelector(); return; }
+    setAviso(null);
+    setPendiente({ nombre: archivo.name, copia: r.copia, resumen: r.resumen });
+  };
+
+  const cancelar = () => { setPendiente(null); setAviso({ tipo: "ok", texto: "Restauración cancelada. No se ha cambiado nada." }); reiniciarSelector(); };
+  const aplicar = () => {
+    const r = aplicarCopia(pendiente.copia);
+    if (r.ok) {
+      refrescarCatalogo();
+      window.dispatchEvent(new Event(EVENTO_ACTUALIZADO));
+      setAviso({ tipo: "ok", texto: "Copia restaurada: " + pendiente.resumen.pedidos + " pedidos y catálogo " + pendiente.resumen.versionCatalogo + "." });
+    } else setAviso({ tipo: "error", texto: r.error });
+    setPendiente(null);
+    reiniciarSelector();
+  };
+
+  const actual = pendiente ? resumenAlmacen() : null;
+  const generada = pendiente && pendiente.resumen.generada && !isNaN(Date.parse(pendiente.resumen.generada)) ? new Date(pendiente.resumen.generada).toLocaleDateString("es-UY", OPCIONES_FECHA) : "fecha desconocida";
+  return (
+    <details className="mt-6 rounded-xl border border-neutral-800 p-4 text-sm">
+      <summary className="cursor-pointer font-semibold text-neutral-200">Copia de seguridad</summary>
+      <div className="mt-4 space-y-5">
+        <div>
+          <p className="font-semibold text-neutral-200">Exportar copia JSON</p>
+          <p className="mt-1 text-xs">Guarda un archivo con el catálogo y todos los pedidos confirmados.</p>
+          <button type="button" onClick={exportar} className={"mt-2 " + btn}>Exportar copia JSON</button>
+        </div>
+        <div>
+          <p className="font-semibold text-neutral-200">Restaurar desde archivo JSON</p>
+          <p className="mt-1 text-xs">Se comprueba todo el archivo antes de cambiar nada. Si tiene algún error, se rechaza completo.</p>
+          <input key={clave} type="file" accept=".json,application/json" onChange={elegirArchivo} className="mt-2 block w-full text-xs text-neutral-300 file:mr-3 file:rounded-full file:border file:border-neutral-600 file:bg-transparent file:px-4 file:py-2 file:text-xs file:font-semibold file:text-white" />
+        </div>
+        {pendiente && (
+          <div role="alert" className="rounded-xl border border-amber-400 bg-neutral-900 p-4 text-neutral-200">
+            <p className="font-semibold text-white">El archivo es válido. Resumen de la restauración</p>
+            <ul className="mt-2 space-y-1 text-xs">
+              <li>Archivo: {pendiente.nombre}</li>
+              <li>Copia generada el: {generada}</li>
+              <li>Pedidos: {pendiente.resumen.pedidos} (último {pendiente.resumen.ultimo}) · Ajustes: {pendiente.resumen.ajustes}</li>
+              <li>Materiales: {pendiente.resumen.materiales} · Acabados: {pendiente.resumen.acabados}</li>
+              <li>Versión de catálogo: {pendiente.resumen.versionCatalogo} · Precios actualizados el {pendiente.resumen.fechaPrecios}</li>
+            </ul>
+            <p className="mt-2 text-xs">Ahora tienes {actual ? actual.total + " pedidos (último " + actual.ultimo + ")" : "datos que no se pueden leer"}. Al restaurar, se reemplazan los pedidos y el catálogo guardados por los de este archivo.</p>
+            {actual && pendiente.resumen.pedidos < actual.total && <p className="mt-2 text-xs text-amber-300">Atención: la copia tiene menos pedidos ({pendiente.resumen.pedidos}) que los guardados ahora ({actual.total}). Los más recientes se perderían.</p>}
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={aplicar} className={btn}>Restaurar esta copia</button>
+              <button type="button" onClick={cancelar} className={btn}>Cancelar</button>
+            </div>
+          </div>
+        )}
+        {aviso && (
+          <div role={aviso.tipo === "error" ? "alert" : "status"} className={"rounded-xl border px-4 py-3 text-xs " + (aviso.tipo === "error" ? "border-red-400 bg-red-950 text-red-200" : "border-green-500 bg-green-950 text-green-200")}>
+            <p>{aviso.texto}</p>
+            {aviso.detalles && aviso.detalles.slice(0, 5).map((d, i) => <p key={i} className="mt-1">· {d}</p>)}
+            {aviso.detalles && aviso.detalles.length > 5 && <p className="mt-1">· ... y {aviso.detalles.length - 5} errores más.</p>}
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function Pie() {
+  return (
+    <footer className="bg-black text-neutral-400">
+      <div className="mx-auto max-w-6xl px-4 py-8 text-sm flex flex-col sm:flex-row justify-between gap-2">
+        <span className="font-semibold text-white uppercase">{NOMBRE}</span>
+        <span>© 2026 {NOMBRE}. Versión de demostración.</span>
+      </div>
+      <div className="mx-auto max-w-6xl px-4 pb-8 text-neutral-400"><CopiaSeguridad /></div>
+    </footer>
+  );
+}
+
+/* ---------- PÁGINA COMPLETA ---------- */
+function App() {
+  return (
+    <div className="min-h-screen overflow-x-clip">
+      <Header />
+      <main>
+        <Hero />
+        <ComoFunciona />
+        <Materiales />
+        <Terminaciones />
+        <Galeria />
+        <Horarios />
+        <Formulario />
+        <HistorialPedidos />
+        <HerramientasDatos />
+      </main>
+      <Pie />
+    </div>
+  );
+}
+
+let ESTADO_MIGRACION = migrarAlmacenamiento();   // al abrir la página: migra los datos antiguos si los hay
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
