@@ -113,6 +113,19 @@ Por eso **el primer pedido que confirmes recibirá el número UV-003**.
 
 Estos datos solo se crean si **no existían ya** en ese navegador. Si ya los hay, no se tocan.
 
+### Cómo reiniciar los datos sintéticos
+
+Sirve para volver al estado inicial: otra vez solo UV-001 y UV-002, con el contador en 2 (el siguiente pedido será UV-003).
+
+> **Atención:** esto **borra todos los pedidos y ajustes** guardados en ese navegador. Si quieres conservarlos, haz antes una copia (apartado 14).
+
+1. Abre la página en el navegador donde quieres reiniciar (los datos son por navegador y por sitio; ver apartado 4).
+2. Pulsa **F12** → pestaña **Aplicación** (*Application*) → **Almacenamiento local** (*Local Storage*) → elige el sitio de la página.
+3. Selecciona la clave `kodarvia-uv:pedidos` y bórrala (clic derecho → **Eliminar**, o tecla **Supr**). Haz lo mismo con `kodarvia-uv:config`. Si existen `kodarvia-uv:respaldo-v1` o `kodarvia-uv:migraciones` (solo aparecen si hubo una migración), puedes borrarlas también.
+4. Recarga la página con **F5**. Los datos de ejemplo se vuelven a crear solos.
+
+**Qué se ha comprobado y qué no:** en una copia local de la página, con un navegador automatizado, al borrar las dos claves y recargar volvieron UV-001 y UV-002 y el contador quedó en 2. El paso a paso con el menú F12 y el ratón **no lo he probado en un Windows real**. Alternativa más drástica: borrar los datos del sitio desde los ajustes del navegador (borra también lo de ese sitio que no sea de esta página).
+
 ## 6. Cómo sustituir los datos demo
 
 Hay que entender primero un detalle importante:
