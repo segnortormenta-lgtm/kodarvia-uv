@@ -95,6 +95,19 @@ Si ves la página sin colores o en blanco, casi seguro es que **no hay internet*
 ### Cómo ver y editar el código
 Clic derecho sobre `index.html` → **Abrir con** → **Bloc de notas**. Para buscar algo, pulsa **Ctrl + F**. Guarda con **Ctrl + S** y recarga la página en el navegador con **F5**.
 
+### Si usas un Mac
+La página es la misma; solo cambian algunos pasos:
+
+| En Windows | En Mac |
+|---|---|
+| Doble clic sobre `index.html` | Doble clic, o clic derecho → **Abrir con** → tu navegador (Chrome, Safari o Firefox). |
+| **Bloc de notas** para editar el código | **TextEdit** (en formato de texto sin formato) o cualquier editor de código. |
+| Atajos con **Ctrl** (buscar, guardar, copiar…) | Los mismos atajos con **Cmd (⌘)**. |
+| **F12** para ver los datos guardados | En Chrome: **Cmd + Opción + I**. En Safari, primero hay que activar el menú «Desarrollo» en Ajustes → Avanzado. |
+| Ventana privada: **Ctrl + Mayús + N** | **Cmd + Mayús + N**. |
+
+*No lo he probado en un Mac real ni en Safari (solo en Chromium).*
+
 ## 5. Cómo se preparan los datos sintéticos
 
 «Datos sintéticos» son datos de ejemplo inventados, para poder probar sin datos reales.
@@ -581,6 +594,7 @@ Se reconstruyó la copia local a partir del código actual (el que incluye el te
 - **Ningún móvil real** (solo un navegador de escritorio simulando 360 px).
 - **Safari, Firefox y Edge.** Solo se usó Chromium.
 - **Abrir `index.html` con doble clic en Windows.**
+- **Abrir la página en un Mac** (apartado 4, «Si usas un Mac»).
 - **Comportamiento de las zonas seguras (notch) de móviles.**
 - **La exportación de JSON desde el pie** (depende del visor de Claude).
 - **Que una foto real cargue en la galería** (hoy todos los huecos están vacíos) ni la ruta `fotos/…` explicada en el apartado 7.
